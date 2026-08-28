@@ -39,26 +39,85 @@ const Estado = {
      GUARDAR Y LEER DEL TELÉFONO
      ------------------------------------------------------- */
 
+  /*
+    Guarda en el teléfono y DEVUELVE si lo consiguió.
+
+    El espacio del navegador es limitado (en iPhone unos 5 MB) y un
+    reporte con seis fotografías ronda los 3,6 MB. Si no se cuidara,
+    la aplicación diría «guardado, se enviará solo» y el reporte se
+    habría perdido en silencio.
+
+    Por eso, si no cabe todo, se va soltando lastre en este orden:
+    primero los eventos que ya están en Google (se recuperan
+    sincronizando), después la lista de usuarios. Lo que NUNCA se
+    suelta es la cola de pendientes: es lo único que no está en
+    ningún otro lado.
+  */
   guardarLocal() {
+    const intentos = [
+      /* 1. Todo */
+      () => ({
+        token: this.token,
+        usuario: this.usuario,
+        debeCambiarClave: this.debeCambiarClave,
+        eventos: this.eventos,
+        actividad: this.actividad,
+        usuarios: this.usuarios,
+        pendientes: this.pendientes,
+      }),
+
+      /* 2. Sin los eventos que ya están en Google */
+      () => ({
+        token: this.token,
+        usuario: this.usuario,
+        debeCambiarClave: this.debeCambiarClave,
+        eventos: this.eventos.filter((evento) => evento._pendiente),
+        actividad: this.actividad.filter((item) => item._pendiente),
+        usuarios: this.usuarios,
+        pendientes: this.pendientes,
+      }),
+
+      /* 3. Solo la sesión y lo que falta enviar */
+      () => ({
+        token: this.token,
+        usuario: this.usuario,
+        debeCambiarClave: this.debeCambiarClave,
+        eventos: [],
+        actividad: [],
+        usuarios: [],
+        pendientes: this.pendientes,
+      }),
+    ];
+
+    for (let i = 0; i < intentos.length; i++) {
+      try {
+        localStorage.setItem(LLAVE, JSON.stringify(intentos[i]()));
+
+        this.espacioJusto = i > 0;
+        return true;
+
+      } catch (error) {
+        /* Se prueba el siguiente intento, más liviano */
+        if (i === intentos.length - 1) {
+          console.warn("No se pudo guardar en el teléfono:", error);
+          this.espacioJusto = true;
+          return false;
+        }
+      }
+    }
+
+    return false;
+  },
+
+  /*
+    ¿Cuánto ocupan los pendientes? Sirve para avisar antes de
+    que el usuario se quede sin espacio.
+  */
+  pesoPendientesKB() {
     try {
-      localStorage.setItem(
-        LLAVE,
-        JSON.stringify({
-          token: this.token,
-          usuario: this.usuario,
-          debeCambiarClave: this.debeCambiarClave,
-          eventos: this.eventos,
-          actividad: this.actividad,
-          usuarios: this.usuarios,
-          pendientes: this.pendientes,
-        })
-      );
+      return Math.round(JSON.stringify(this.pendientes).length / 1024);
     } catch (error) {
-      /*
-        Puede fallar si el teléfono está sin espacio o si el
-        navegador está en modo privado. No se interrumpe el uso.
-      */
-      console.warn("No se pudo guardar en el teléfono:", error);
+      return 0;
     }
   },
 
@@ -120,6 +179,11 @@ const Estado = {
      queda aquí y se envía solo cuando vuelve la señal.
      ------------------------------------------------------- */
 
+  /*
+    Devuelve true solo si el registro quedó realmente guardado en
+    el teléfono. Quien llama DEBE mirar el resultado: si es false,
+    el reporte solo existe en memoria y se pierde al cerrar.
+  */
   encolar(accion, datos) {
     this.pendientes.push({
       accion,
@@ -127,7 +191,16 @@ const Estado = {
       intentos: 0,
       creado: new Date().toISOString(),
     });
-    this.guardarLocal();
+
+    const guardado = this.guardarLocal();
+
+    if (!guardado) {
+      /* No cabe: se saca de la cola para no dar falsa seguridad */
+      this.pendientes.pop();
+      this.guardarLocal();
+    }
+
+    return guardado;
   },
 
   async enviarPendientes() {
@@ -157,9 +230,13 @@ const Estado = {
         tarea.ultimoError = String(error.message || error);
 
         /*
-          Si un registro falla 5 veces seguidas lo dejamos
-          aparte para que no bloquee a los demás, pero NO
-          lo borramos nunca: el dato clínico no se pierde.
+          Un registro que falla NUNCA se descarta: se reintenta en
+          cada sincronización hasta que entre. El bucle sigue con
+          los demás, así que uno atascado no bloquea a los otros.
+
+          Se cuentan los intentos para poder avisar al usuario
+          cuando un registro lleva demasiados fallos y conviene
+          que alguien lo mire.
         */
         quedan.push(tarea);
       }

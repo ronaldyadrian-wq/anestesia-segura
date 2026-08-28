@@ -233,32 +233,48 @@ const Incidencias = {
     });
 
     /*
-      A cada tramo se le busca su propio denominador, para
-      poder mostrar la tasa además del conteo. Solo cuenta
-      la actividad que cabe entera en el tramo.
+      A cada tramo se le busca su denominador.
+
+      CUIDADO CON LOS TRAMOS CORTADOS: los eventos se contaron solo
+      dentro del rango consultado, pero el denominador de un mes o
+      una semana abarca el periodo entero. Si el rango consultado
+      parte el tramo por la mitad (por ejemplo, «del 1 al 15 de
+      agosto» agrupado por mes), se estaría dividiendo medio mes de
+      eventos entre un mes completo de anestesias, y la tasa saldría
+      artificialmente baja.
+
+      Cuando eso pasa se muestra el conteo, que sí es exacto, y se
+      deja la tasa en blanco. El conteo nunca miente; una tasa mal
+      calculada sí.
     */
     return Object.values(tramos)
       .map((tramo) => {
-        let anestesias = 0;
+        const rango =
+          tramo.desde && tramo.hasta
+            ? { desde: tramo.desde, hasta: tramo.hasta }
+            : this.rangoDeLlave(tramo.llave, granularidad);
 
-        if (tramo.desde && tramo.hasta) {
-          anestesias = this.denominador(
-            tramo.desde,
-            tramo.hasta
-          ).anestesias;
-        } else {
-          /* Mes o año: se arma el rango a partir de la llave */
-          const rango = this.rangoDeLlave(tramo.llave, granularidad);
-          if (rango) {
-            anestesias = this.denominador(
-              rango.desde,
-              rango.hasta
-            ).anestesias;
-          }
+        if (!rango) {
+          return { ...tramo, anestesias: 0, tasa: null, cortado: false };
         }
+
+        /* ¿El tramo cabe entero dentro de lo que se consultó? */
+        const cortado = !rangoContenido(
+          rango.desde,
+          rango.hasta,
+          desde,
+          hasta
+        );
+
+        const anestesias = cortado
+          ? 0
+          : this.denominador(rango.desde, rango.hasta).anestesias;
 
         return {
           ...tramo,
+          desde: rango.desde,
+          hasta: rango.hasta,
+          cortado,
           anestesias,
           tasa: anestesias ? eventosPorMil(tramo.eventos, anestesias) : null,
         };

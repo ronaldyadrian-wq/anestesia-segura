@@ -745,8 +745,15 @@ Pantallas.INCIDENCIAS = {
      ------------------------------------------------------- */
 
   dibujarLinea(item, datos) {
+    /*
+      Un mismo evento puede traer varias complicaciones, así que la
+      suma de casos puede superar el total de eventos. Se recorta
+      al 100% para que la barra no se salga de su caja.
+    */
     const proporcion =
-      datos.eventos > 0 ? (item.casos / datos.eventos) * 100 : 0;
+      datos.eventos > 0
+        ? Math.min(100, (item.casos / datos.eventos) * 100)
+        : 0;
 
     return `
       <div class="barra-item">

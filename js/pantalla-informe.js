@@ -637,7 +637,13 @@ Pantallas.INFORME_VISTA = {
                 <td>${
                   tramo.anestesias ? milesLegible(tramo.anestesias) : "—"
                 }</td>
-                <td>${tramo.tasa ? tasaLegible(tramo.tasa) : "—"}</td>
+                <td>${
+                  tramo.tasa
+                    ? tasaLegible(tramo.tasa)
+                    : tramo.cortado
+                    ? "parcial"
+                    : "—"
+                }</td>
               </tr>`
               )
               .join("")}
@@ -651,9 +657,13 @@ Pantallas.INFORME_VISTA = {
         </table>
 
         <p class="informe-nota">
-          Los guiones indican que no hay actividad quirúrgica
-          registrada que cubra ese tramo completo, por lo que no se
-          puede calcular su tasa. El conteo de eventos sí es exacto.
+          El conteo de eventos siempre es exacto. La tasa queda en
+          blanco cuando no se puede calcular sin distorsionarla:
+          «—» significa que falta registrar la actividad quirúrgica
+          de ese tramo, y «parcial» que el periodo consultado corta
+          el tramo por la mitad, de modo que dividir sus eventos
+          entre el denominador completo daría una cifra más baja
+          que la real.
         </p>
       </section>`;
   },

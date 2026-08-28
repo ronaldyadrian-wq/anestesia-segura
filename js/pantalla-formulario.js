@@ -1156,9 +1156,35 @@ Pantallas.EVENTO_NUEVO = {
           photos: evento.photos.map((foto) => ({ ...foto })),
         };
 
-        Estado.encolar("guardarEvento", { evento: liviano });
-        Estado.agregarEvento({ ...evento, _pendiente: true });
+        const quedoGuardado = Estado.encolar("guardarEvento", {
+          evento: liviano,
+        });
 
+        if (!quedoGuardado) {
+          /*
+            No hubo espacio en el teléfono. Sería mucho peor decir
+            «guardado» y perderlo: se avisa y se deja el formulario
+            intacto para que el reporte no se pierda.
+          */
+          Formulario.enviando = false;
+          Formulario.yaEnviado = false;
+
+          await avisar(
+            "No se pudo guardar el reporte",
+            "No hubo conexión con Google y tampoco queda espacio en " +
+              "este teléfono para guardarlo mientras tanto.\n\n" +
+              "El reporte sigue en pantalla: NO cierre la aplicación.\n\n" +
+              "Qué hacer:\n" +
+              "• Quite algunas fotografías (paso 6) y vuelva a enviar, o\n" +
+              "• Busque señal y envíe de nuevo."
+          );
+
+          Formulario.paso = evento.photos.length > 0 ? 6 : 7;
+          Router.redibujar();
+          return;
+        }
+
+        Estado.agregarEvento({ ...evento, _pendiente: true });
         pendiente = true;
       }
     } else {
