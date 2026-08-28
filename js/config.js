@@ -76,6 +76,6 @@ const CONFIG = {
      teléfonos descarguen la versión nueva.
      ------------------------------------------------------- */
 
-  VERSION: "1.1.0",
+  VERSION: "1.1.1",
 
 };

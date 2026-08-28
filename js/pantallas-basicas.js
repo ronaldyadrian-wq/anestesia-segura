@@ -33,7 +33,16 @@ Pantallas.ACCESO = {
                  La aplicación todavía no está conectada a Google.
                  Puede usarla normalmente, pero los datos se guardan
                  únicamente en este teléfono.
-               </div>`
+                 <br><br>
+                 <span class="negrita">¿Debería estar conectada?</span>
+                 Es posible que este teléfono tenga guardada una versión
+                 anterior.
+               </div>
+
+               <button class="boton secundario"
+                       data-accion="actualizar-desde-acceso">
+                 ⟳ Buscar la versión más reciente
+               </button>`
             : ""
         }
 
@@ -117,6 +126,11 @@ Pantallas.ACCESO = {
   montar() {
     const campoCorreo = $("#campo-correo");
     const campoClave = $("#campo-clave");
+
+    const actualizar = $("[data-accion='actualizar-desde-acceso']");
+    if (actualizar) {
+      actualizar.addEventListener("click", () => forzarActualizacion());
+    }
 
     const intentar = () => this.entrar();
 
@@ -700,6 +714,25 @@ Pantallas.CUENTA = {
             : ""
         }
 
+        <div class="tarjeta">
+          <h2 class="titulo-seccion">Versión instalada</h2>
+
+          <p class="mb-0">
+            <span class="negrita">Versión ${esc(CONFIG.VERSION)}</span>
+          </p>
+
+          <p class="ayuda">
+            Si algo no se comporta como se le explicó, puede que el
+            teléfono tenga guardada una versión anterior.
+            Este botón descarga la más reciente.
+          </p>
+
+          <button class="boton secundario"
+                  data-accion="forzar-actualizacion">
+            ⟳ Buscar actualizaciones
+          </button>
+        </div>
+
         <button class="boton peligro" data-accion="salir">
           Cerrar sesión
         </button>
@@ -713,6 +746,11 @@ Pantallas.CUENTA = {
   },
 
   montar() {
+    $("[data-accion='forzar-actualizacion']").addEventListener(
+      "click",
+      () => forzarActualizacion()
+    );
+
     $("[data-accion='salir']").addEventListener("click", async () => {
       if (Estado.pendientes.length > 0) {
         const seguir = await confirmar(

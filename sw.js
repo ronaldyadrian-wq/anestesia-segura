@@ -5,13 +5,17 @@
    Guarda una copia de la aplicación en el teléfono para
    que abra aunque no haya señal.
 
-   ⚠️  IMPORTANTE:
-   Cuando publique una versión nueva, cambie el número
-   de VERSION (y también el de js/config.js) para que
-   los teléfonos descarguen los archivos actualizados.
+   Cómo funciona:
+   siempre se pide primero a la red y la copia local queda
+   como respaldo para cuando no hay señal. Así nadie se
+   queda usando una versión vieja sin darse cuenta.
+
+   Conviene igual subir el número de VERSION (y el de
+   js/config.js) al publicar cambios, para que la copia
+   guardada se renueve por completo.
    ========================================================= */
 
-const VERSION = "1.1.0";
+const VERSION = "1.1.1";
 const CACHE = "anestesia-segura-" + VERSION;
 
 const ARCHIVOS = [
@@ -112,42 +116,34 @@ self.addEventListener("fetch", (evento) => {
   if (url.origin !== self.location.origin) return;
 
   /*
-    La página principal se busca primero en la red,
-    para que los cambios lleguen rápido.
+    SIEMPRE se pide primero a la red, y la copia local queda
+    como respaldo para cuando no hay señal.
+
+    Es un poco más lento al abrir, pero garantiza que nadie
+    se quede usando una versión vieja de la aplicación sin
+    darse cuenta. En un registro clínico eso importa más que
+    unos milisegundos.
   */
-  if (peticion.mode === "navigate") {
-    evento.respondWith(
-      fetch(peticion)
-        .then((respuesta) => {
+  evento.respondWith(
+    fetch(peticion)
+      .then((respuesta) => {
+        if (respuesta && respuesta.status === 200) {
           const copia = respuesta.clone();
           caches.open(CACHE).then((cache) => cache.put(peticion, copia));
-          return respuesta;
-        })
-        .catch(() =>
-          caches.match(peticion).then(
-            (guardada) => guardada || caches.match("./index.html")
-          )
-        )
-    );
-    return;
-  }
+        }
+        return respuesta;
+      })
+      .catch(() =>
+        caches.match(peticion).then((guardada) => {
+          if (guardada) return guardada;
 
-  /* El resto se sirve desde la copia local si existe */
-  evento.respondWith(
-    caches.match(peticion).then((guardada) => {
-      if (guardada) return guardada;
-
-      return fetch(peticion)
-        .then((respuesta) => {
-          if (respuesta && respuesta.status === 200) {
-            const copia = respuesta.clone();
-            caches
-              .open(CACHE)
-              .then((cache) => cache.put(peticion, copia));
+          /* Sin señal y sin copia: al menos se abre la portada */
+          if (peticion.mode === "navigate") {
+            return caches.match("./index.html");
           }
-          return respuesta;
+
+          return Response.error();
         })
-        .catch(() => guardada);
-    })
+      )
   );
 });

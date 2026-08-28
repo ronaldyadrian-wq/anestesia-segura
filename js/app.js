@@ -138,6 +138,54 @@ window.addEventListener("popstate", () => {
 });
 
 /* ---------------------------------------------------------
+   FORZAR ACTUALIZACIÓN
+   -------------------------------------------------------
+   Borra la copia guardada en el teléfono y vuelve a
+   descargar la aplicación. Los reportes no se pierden:
+   viven aparte de la copia de la aplicación.
+   --------------------------------------------------------- */
+
+async function forzarActualizacion() {
+  if (Estado.pendientes.length > 0) {
+    const seguir = await confirmar(
+      "Hay registros sin enviar",
+      "Tiene " + Estado.pendientes.length + " registro(s) que todavía " +
+        "no llegaron a Google.\n\n" +
+        "Se conservan al actualizar, pero conviene sincronizar " +
+        "primero. ¿Desea continuar?",
+      "Actualizar igual"
+    );
+
+    if (!seguir) return;
+  }
+
+  aviso("Descargando la versión más reciente…");
+
+  try {
+    if ("serviceWorker" in navigator) {
+      const registros = await navigator.serviceWorker.getRegistrations();
+      for (const registro of registros) {
+        await registro.unregister();
+      }
+    }
+
+    if (window.caches) {
+      const nombres = await caches.keys();
+      for (const nombre of nombres) {
+        await caches.delete(nombre);
+      }
+    }
+  } catch (error) {
+    console.warn("No se pudo limpiar la copia local:", error);
+  }
+
+  /* El parámetro evita que el navegador reuse su propia copia */
+  window.location.replace(
+    window.location.pathname + "?actualizado=" + Date.now()
+  );
+}
+
+/* ---------------------------------------------------------
    ARRANQUE
    --------------------------------------------------------- */
 
