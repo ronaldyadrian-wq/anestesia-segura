@@ -25,7 +25,7 @@ const CONFIG = {
      guarda todo únicamente en el teléfono (modo prueba).
      ------------------------------------------------------- */
 
-  API_URL: "",
+  API_URL: "https://script.google.com/macros/s/AKfycbxa2Wf47nIZMMSa2DEcjKOnHA1wJg1DCfkpTmsyJP4FhtpbnKWKSuvcbN2CC1QSYRSy/exec",
 
 
   /* -------------------------------------------------------
