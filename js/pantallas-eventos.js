@@ -476,7 +476,7 @@ Pantallas.EVENTO_DETALLE = {
           await API.agregarAddendum(evento.id, texto);
           aviso("Addendum agregado", "exito");
         } catch (error) {
-          Estado.encolar("agregarAddendum", {
+          await Estado.encolar("agregarAddendum", {
             idEvento: evento.id,
             texto,
           });

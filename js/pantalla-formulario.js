@@ -1156,7 +1156,7 @@ Pantallas.EVENTO_NUEVO = {
           photos: evento.photos.map((foto) => ({ ...foto })),
         };
 
-        const quedoGuardado = Estado.encolar("guardarEvento", {
+        const quedoGuardado = await Estado.encolar("guardarEvento", {
           evento: liviano,
         });
 

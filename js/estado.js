@@ -40,18 +40,16 @@ const Estado = {
      ------------------------------------------------------- */
 
   /*
-    Guarda en el teléfono y DEVUELVE si lo consiguió.
+    Guarda lo liviano en la gaveta chica: la sesión y las listas
+    que de todos modos están en Google y se pueden volver a bajar.
 
-    El espacio del navegador es limitado (en iPhone unos 5 MB) y un
-    reporte con seis fotografías ronda los 3,6 MB. Si no se cuidara,
-    la aplicación diría «guardado, se enviará solo» y el reporte se
-    habría perdido en silencio.
+    Los reportes pendientes NO van aquí — van a la gaveta grande
+    (ver almacen.js), porque son los que pueden pesar megas.
 
-    Por eso, si no cabe todo, se va soltando lastre en este orden:
-    primero los eventos que ya están en Google (se recuperan
-    sincronizando), después la lista de usuarios. Lo que NUNCA se
-    suelta es la cola de pendientes: es lo único que no está en
-    ningún otro lado.
+    Aun así puede no caber (la gaveta chica son unos 5 MB), así que
+    si hace falta se suelta lastre: primero los eventos ya
+    sincronizados, después la lista de usuarios. Nada de eso se
+    pierde: se recupera sincronizando.
   */
   guardarLocal() {
     const intentos = [
@@ -63,7 +61,6 @@ const Estado = {
         eventos: this.eventos,
         actividad: this.actividad,
         usuarios: this.usuarios,
-        pendientes: this.pendientes,
       }),
 
       /* 2. Sin los eventos que ya están en Google */
@@ -74,10 +71,9 @@ const Estado = {
         eventos: this.eventos.filter((evento) => evento._pendiente),
         actividad: this.actividad.filter((item) => item._pendiente),
         usuarios: this.usuarios,
-        pendientes: this.pendientes,
       }),
 
-      /* 3. Solo la sesión y lo que falta enviar */
+      /* 3. Solo la sesión */
       () => ({
         token: this.token,
         usuario: this.usuario,
@@ -85,7 +81,6 @@ const Estado = {
         eventos: [],
         actividad: [],
         usuarios: [],
-        pendientes: this.pendientes,
       }),
     ];
 
@@ -97,7 +92,6 @@ const Estado = {
         return true;
 
       } catch (error) {
-        /* Se prueba el siguiente intento, más liviano */
         if (i === intentos.length - 1) {
           console.warn("No se pudo guardar en el teléfono:", error);
           this.espacioJusto = true;
@@ -107,6 +101,18 @@ const Estado = {
     }
 
     return false;
+  },
+
+  /*
+    Guarda la cola de pendientes en la gaveta grande.
+    Devuelve true solo si quedó guardada de verdad.
+  */
+  async guardarPendientes() {
+    const guardado = await Almacen.guardarPendientes(this.pendientes);
+
+    if (!guardado) this.espacioJusto = true;
+
+    return guardado;
   },
 
   /*
@@ -134,11 +140,39 @@ const Estado = {
       this.eventos = datos.eventos || [];
       this.actividad = datos.actividad || [];
       this.usuarios = datos.usuarios || [];
-      this.pendientes = datos.pendientes || [];
+
+      /*
+        Hasta la versión 1.2.2 los pendientes venían aquí dentro.
+        Se recuerdan para mudarlos a la gaveta grande.
+      */
+      this.pendientesPorRescatar = datos.pendientes || [];
 
     } catch (error) {
       console.warn("No se pudo leer la memoria del teléfono:", error);
     }
+  },
+
+  /*
+    Trae la cola de la gaveta grande y rescata la de versiones
+    anteriores. Se llama una vez al arrancar.
+  */
+  async cargarPendientes() {
+    /* Que el navegador no borre los reportes que esperan señal */
+    await Almacen.pedirPersistencia();
+
+    const rescatados = await Almacen.rescatarDeVersionAnterior(
+      this.pendientesPorRescatar
+    );
+
+    if (rescatados > 0) {
+      /* Ya están a salvo en la gaveta grande: se limpian de la chica */
+      this.pendientesPorRescatar = [];
+      this.guardarLocal();
+    }
+
+    this.pendientes = await Almacen.leerPendientes();
+
+    return rescatados;
   },
 
   limpiar() {
@@ -149,6 +183,7 @@ const Estado = {
     this.actividad = [];
     this.usuarios = [];
     this.pendientes = [];
+    this.pendientesPorRescatar = [];
     this.conexion = "local";
 
     try {
@@ -156,6 +191,9 @@ const Estado = {
     } catch (error) {
       console.warn(error);
     }
+
+    /* La gaveta grande se vacía aparte, sin hacer esperar */
+    Almacen.vaciar();
   },
 
   /* -------------------------------------------------------
@@ -184,7 +222,7 @@ const Estado = {
     el teléfono. Quien llama DEBE mirar el resultado: si es false,
     el reporte solo existe en memoria y se pierde al cerrar.
   */
-  encolar(accion, datos) {
+  async encolar(accion, datos) {
     this.pendientes.push({
       accion,
       datos,
@@ -192,12 +230,12 @@ const Estado = {
       creado: new Date().toISOString(),
     });
 
-    const guardado = this.guardarLocal();
+    const guardado = await this.guardarPendientes();
 
     if (!guardado) {
       /* No cabe: se saca de la cola para no dar falsa seguridad */
       this.pendientes.pop();
-      this.guardarLocal();
+      await this.guardarPendientes();
     }
 
     return guardado;
@@ -243,7 +281,7 @@ const Estado = {
     }
 
     this.pendientes = quedan;
-    this.guardarLocal();
+    await this.guardarPendientes();
 
     return { enviados, fallidos: quedan.length };
   },

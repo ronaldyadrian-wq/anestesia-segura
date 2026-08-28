@@ -429,7 +429,7 @@ Pantallas.ACTIVIDAD = {
         Estado.agregarActividad(registro);
         aviso("Periodo guardado", "exito");
       } catch (error) {
-        Estado.encolar("guardarActividad", { actividad: registro });
+        await Estado.encolar("guardarActividad", { actividad: registro });
         Estado.agregarActividad({ ...registro, _pendiente: true });
         aviso("Guardado aquí — se enviará con señal", "error");
       }

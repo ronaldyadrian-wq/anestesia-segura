@@ -19,7 +19,7 @@
    guardada se renueve por completo.
    ========================================================= */
 
-const VERSION = "1.2.2";
+const VERSION = "1.3.0";
 const CACHE = "anestesia-segura-" + VERSION;
 
 const ARCHIVOS = [
@@ -31,6 +31,7 @@ const ARCHIVOS = [
   "./js/datos.js",
   "./js/nucleo.js",
   "./js/api.js",
+  "./js/almacen.js",
   "./js/estado.js",
   "./js/incidencias.js",
   "./js/pantallas-basicas.js",

@@ -715,6 +715,19 @@ Pantallas.CUENTA = {
         }
 
         <div class="tarjeta">
+          <h2 class="titulo-seccion">Espacio en este teléfono</h2>
+
+          <div data-espacio>
+            <p class="ayuda" style="margin-top:0">Consultando…</p>
+          </div>
+
+          <p class="ayuda">
+            Aquí esperan los reportes cuando no hay señal. Se borran
+            en cuanto llegan a Google.
+          </p>
+        </div>
+
+        <div class="tarjeta">
           <h2 class="titulo-seccion">Versión instalada</h2>
 
           <p class="mb-0">
@@ -751,6 +764,8 @@ Pantallas.CUENTA = {
       () => forzarActualizacion()
     );
 
+    this.mostrarEspacio();
+
     $("[data-accion='salir']").addEventListener("click", async () => {
       if (Estado.pendientes.length > 0) {
         const seguir = await confirmar(
@@ -771,6 +786,72 @@ Pantallas.CUENTA = {
       Router.ir("ACCESO");
     });
   },
+};
+
+/*
+  Muestra cuánto espacio hay para los reportes que esperan señal.
+  Se consulta después de dibujar porque el navegador tarda un poco
+  en contestar.
+*/
+Pantallas.CUENTA.mostrarEspacio = async function () {
+  const caja = $("[data-espacio]");
+  if (!caja) return;
+
+  const espacio = await Almacen.espacio();
+  const pendientes = Estado.pendientes.length;
+  const pesoKB = Estado.pesoPendientesKB();
+
+  /* Cuántas fotos más caben, a 600 KB cada una */
+  const fotosQueCaben = espacio
+    ? Math.floor((espacio.libreMB * 1024) / 600)
+    : null;
+
+  caja.innerHTML = `
+    ${
+      espacio
+        ? `<div class="barra-encabezado" style="margin-bottom:8px">
+             <span class="texto-apagado">Espacio disponible</span>
+             <span class="negrita">
+               ${milesLegible(espacio.libreMB)} MB
+             </span>
+           </div>
+
+           <div class="barra-encabezado" style="margin-bottom:8px">
+             <span class="texto-apagado">Alcanza para</span>
+             <span class="negrita">
+               ~${milesLegible(fotosQueCaben)} fotografías
+             </span>
+           </div>`
+        : `<p class="ayuda" style="margin-top:0">
+             Este navegador no informa cuánto espacio queda.
+           </p>`
+    }
+
+    <div class="barra-encabezado">
+      <span class="texto-apagado">Reportes esperando señal</span>
+      <span class="negrita">
+        ${pendientes}${pendientes ? " · " + milesLegible(pesoKB) + " KB" : ""}
+      </span>
+    </div>
+
+    ${
+      Almacen.persistente
+        ? `<p class="ayuda texto-exito">
+             ✓ El navegador se compromete a no borrarlos.
+           </p>`
+        : `<p class="ayuda">
+             Para que el navegador nunca los borre, instale la
+             aplicación en la pantalla de inicio.
+           </p>`
+    }
+
+    ${
+      Estado.espacioJusto
+        ? `<p class="ayuda texto-peligro">
+             ⚠️ El espacio va justo. Sincronice para liberar.
+           </p>`
+        : ""
+    }`;
 };
 
 /* Texto que explica qué puede hacer cada rol */

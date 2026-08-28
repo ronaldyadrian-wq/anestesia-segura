@@ -266,6 +266,26 @@ async function forzarActualizacion() {
 async function iniciar() {
   Estado.cargarLocal();
 
+  /*
+    Los reportes que esperan señal viven en la gaveta grande del
+    navegador. Se traen antes de dibujar nada, y de paso se
+    rescatan los que hubieran quedado en versiones anteriores.
+  */
+  try {
+    const rescatados = await Estado.cargarPendientes();
+
+    if (rescatados > 0) {
+      setTimeout(() => {
+        aviso(
+          rescatados + " reporte(s) pendiente(s) puestos a salvo",
+          "exito"
+        );
+      }, 1200);
+    }
+  } catch (error) {
+    console.warn("No se pudo leer la cola de pendientes:", error);
+  }
+
   if (Estado.usuario && Estado.token) {
     /*
       Si quedó a medias el cambio de clave temporal, se vuelve
