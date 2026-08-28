@@ -6,16 +6,20 @@
    que abra aunque no haya señal.
 
    Cómo funciona:
-   siempre se pide primero a la red y la copia local queda
-   como respaldo para cuando no hay señal. Así nadie se
-   queda usando una versión vieja sin darse cuenta.
+
+   · La portada y js/config.js se piden siempre a la red,
+     porque dicen a qué hoja de Google se conecta y qué
+     versión es. Nadie se queda con una copia vieja de eso.
+
+   · Los demás archivos se sirven al instante desde la copia
+     local y se actualizan detrás, sin hacer esperar.
 
    Conviene igual subir el número de VERSION (y el de
    js/config.js) al publicar cambios, para que la copia
    guardada se renueve por completo.
    ========================================================= */
 
-const VERSION = "1.2.0";
+const VERSION = "1.2.1";
 const CACHE = "anestesia-segura-" + VERSION;
 
 const ARCHIVOS = [
@@ -116,34 +120,58 @@ self.addEventListener("fetch", (evento) => {
   if (url.origin !== self.location.origin) return;
 
   /*
-    SIEMPRE se pide primero a la red, y la copia local queda
-    como respaldo para cuando no hay señal.
+    Dos estrategias, según lo que se pida.
 
-    Es un poco más lento al abrir, pero garantiza que nadie
-    se quede usando una versión vieja de la aplicación sin
-    darse cuenta. En un registro clínico eso importa más que
-    unos milisegundos.
+    1) La portada y la configuración se piden SIEMPRE a la red.
+       Son los archivos que dicen a qué hoja de Google se
+       conecta la aplicación y qué versión es: quedarse con una
+       copia vieja de estos dos causa confusión de verdad.
+
+    2) El resto (programas, estilos, íconos) se sirve al
+       instante desde la copia local y se actualiza en segundo
+       plano. Así la aplicación abre rápido y de todos modos
+       queda al día para la próxima vez.
   */
-  evento.respondWith(
-    fetch(peticion)
-      .then((respuesta) => {
-        if (respuesta && respuesta.status === 200) {
-          const copia = respuesta.clone();
-          caches.open(CACHE).then((cache) => cache.put(peticion, copia));
-        }
-        return respuesta;
-      })
-      .catch(() =>
-        caches.match(peticion).then((guardada) => {
-          if (guardada) return guardada;
 
-          /* Sin señal y sin copia: al menos se abre la portada */
-          if (peticion.mode === "navigate") {
-            return caches.match("./index.html");
+  const esCritico =
+    peticion.mode === "navigate" ||
+    url.pathname.endsWith("/") ||
+    url.pathname.endsWith("index.html") ||
+    url.pathname.endsWith("config.js");
+
+  if (esCritico) {
+    evento.respondWith(
+      fetch(peticion)
+        .then((respuesta) => {
+          if (respuesta && respuesta.status === 200) {
+            const copia = respuesta.clone();
+            caches.open(CACHE).then((cache) => cache.put(peticion, copia));
           }
-
-          return Response.error();
+          return respuesta;
         })
-      )
+        .catch(() =>
+          caches.match(peticion).then(
+            (guardada) => guardada || caches.match("./index.html")
+          )
+        )
+    );
+    return;
+  }
+
+  evento.respondWith(
+    caches.match(peticion).then((guardada) => {
+      const desdeLaRed = fetch(peticion)
+        .then((respuesta) => {
+          if (respuesta && respuesta.status === 200) {
+            const copia = respuesta.clone();
+            caches.open(CACHE).then((cache) => cache.put(peticion, copia));
+          }
+          return respuesta;
+        })
+        .catch(() => guardada);
+
+      /* Si hay copia se devuelve ya; la red actualiza detrás */
+      return guardada || desdeLaRed;
+    })
   );
 });

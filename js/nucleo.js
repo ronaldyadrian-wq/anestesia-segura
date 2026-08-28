@@ -113,6 +113,51 @@ async function confirmar(titulo, mensaje, textoConfirmar, peligroso) {
   return respuesta === (textoConfirmar || "Continuar");
 }
 
+/* ---------------------------------------------------------
+   INDICADOR DE «TRABAJANDO»
+   -------------------------------------------------------
+   Google tarda entre dos y tres segundos en responder.
+   Esta barra hace visible que la aplicación está esperando
+   y no que se quedó trabada.
+   --------------------------------------------------------- */
+
+let tareasEnCurso = 0;
+
+function mostrarTrabajando() {
+  tareasEnCurso++;
+
+  if ($(".barra-trabajando")) return;
+
+  const barra = document.createElement("div");
+  barra.className = "barra-trabajando";
+  barra.setAttribute("role", "status");
+  barra.setAttribute("aria-label", "Comunicando con Google");
+  document.body.appendChild(barra);
+}
+
+function ocultarTrabajando() {
+  tareasEnCurso = Math.max(0, tareasEnCurso - 1);
+
+  if (tareasEnCurso > 0) return;
+
+  const barra = $(".barra-trabajando");
+  if (barra) barra.remove();
+}
+
+/*
+  Envuelve cualquier llamada a Google: enciende la barra,
+  la apaga al terminar pase lo que pase.
+*/
+async function conIndicador(promesa) {
+  mostrarTrabajando();
+
+  try {
+    return await promesa;
+  } finally {
+    ocultarTrabajando();
+  }
+}
+
 /* Mensaje breve que se desvanece */
 let temporizadorAviso = null;
 

@@ -67,13 +67,38 @@ const Router = {
 
     this.actual = destino;
 
+    /*
+      alEntrar prepara el estado y debe ser instantáneo.
+      Nunca debe hablar con Google: para eso está alCargar.
+    */
     if (pantalla.alEntrar) {
-      await pantalla.alEntrar();
+      pantalla.alEntrar();
     }
 
     this.redibujar();
 
     window.scrollTo({ top: 0 });
+
+    /*
+      alCargar trae datos de Google. Corre DESPUÉS de dibujar
+      y sin esperarlo, para que la pantalla aparezca de
+      inmediato aunque Google tarde dos o tres segundos.
+    */
+    if (pantalla.alCargar) {
+      const enCurso = destino;
+
+      Promise.resolve()
+        .then(() => pantalla.alCargar())
+        .then(() => {
+          /* Si el usuario ya se fue a otra pantalla, no se toca */
+          if (this.actual === enCurso) this.redibujar();
+        })
+        .catch((error) => {
+          if (this.actual === enCurso) {
+            aviso(explicarError(error), "error");
+          }
+        });
+    }
 
     /*
       Permite usar el botón «atrás» del teléfono.

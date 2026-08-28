@@ -31,6 +31,9 @@ const API = {
     const cancelador = new AbortController();
     const reloj = setTimeout(() => cancelador.abort(), espera);
 
+    /* La barra de arriba avisa que se está esperando a Google */
+    mostrarTrabajando();
+
     try {
       const respuesta = await fetch(CONFIG.API_URL, {
         method: "POST",
@@ -78,6 +81,9 @@ const API = {
       }
 
       throw error;
+
+    } finally {
+      ocultarTrabajando();
     }
   },
 

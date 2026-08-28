@@ -612,11 +612,16 @@ function crearUsuario(sesion, usuario) {
   /*
     Esta es la única vez que la clave temporal viaja en claro.
     Después ya no existe en ningún lado, solo su huella.
+
+    Se devuelve además la lista actualizada, para que la
+    aplicación no tenga que pedirla en una segunda llamada:
+    cada viaje a Google cuesta un par de segundos.
   */
   return {
     claveTemporal: claveTemporal,
     correo: correo,
-    horasValida: Math.round(DURACION_TEMPORAL_MS / 3600000)
+    horasValida: Math.round(DURACION_TEMPORAL_MS / 3600000),
+    usuarios: listarUsuarios()
   };
 }
 
@@ -653,7 +658,8 @@ function restablecerClave(sesion, id) {
         claveTemporal: claveTemporal,
         correo: String(valores[i][2]),
         nombre: String(valores[i][1]),
-        horasValida: Math.round(DURACION_TEMPORAL_MS / 3600000)
+        horasValida: Math.round(DURACION_TEMPORAL_MS / 3600000),
+        usuarios: listarUsuarios()
       };
     }
 
@@ -683,7 +689,7 @@ function cambiarEstadoUsuario(sesion, id, activo) {
       String(valores[i][1])
     );
 
-    return { ok: true };
+    return { ok: true, usuarios: listarUsuarios() };
   }
 
   throw new Error('USUARIO_NO_ENCONTRADO');
@@ -720,7 +726,7 @@ function eliminarUsuario(sesion, id) {
 
       anotar(sesion.nombre, sesion.rol, 'Eliminar usuario', nombre);
 
-      return { ok: true, nombre: nombre };
+      return { ok: true, nombre: nombre, usuarios: listarUsuarios() };
     }
 
     throw new Error('USUARIO_NO_ENCONTRADO');

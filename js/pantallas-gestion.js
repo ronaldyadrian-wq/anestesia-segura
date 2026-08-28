@@ -1337,15 +1337,33 @@ Pantallas.USUARIOS = {
   titulo: "Usuarios y permisos",
   soloGestion: true,
 
-  async alEntrar() {
+  /*
+    La pantalla se dibuja de inmediato con la última lista
+    conocida, y la lista fresca llega después. Google tarda
+    unos segundos y no tiene sentido mirar una pantalla en
+    blanco mientras tanto.
+  */
+  async alCargar() {
     if (!API.configurada()) return;
 
-    try {
+    Estado.usuarios = await API.listarUsuarios();
+    Estado.guardarLocal();
+  },
+
+  /*
+    Las versiones nuevas del script devuelven la lista ya
+    actualizada dentro de la misma respuesta, y así se ahorra
+    un viaje de un par de segundos. Si el script todavía es de
+    una versión anterior, se pide aparte.
+  */
+  async refrescarLista(respuesta) {
+    if (respuesta && respuesta.usuarios) {
+      Estado.usuarios = respuesta.usuarios;
+    } else {
       Estado.usuarios = await API.listarUsuarios();
-      Estado.guardarLocal();
-    } catch (error) {
-      aviso(explicarError(error), "error");
     }
+
+    Estado.guardarLocal();
   },
 
   dibujar() {
@@ -1619,8 +1637,7 @@ Pantallas.USUARIOS = {
         rol: f.rol,
       });
 
-      Estado.usuarios = await API.listarUsuarios();
-      Estado.guardarLocal();
+      await this.refrescarLista(datos);
 
       const nombre = f.nombre.trim();
       const rol = ROLE_NAMES[f.rol];
@@ -1680,8 +1697,7 @@ Pantallas.USUARIOS = {
     try {
       const datos = await API.restablecerClave(id);
 
-      Estado.usuarios = await API.listarUsuarios();
-      Estado.guardarLocal();
+      await this.refrescarLista(datos);
       Router.redibujar();
 
       await this.mostrarClave(
@@ -1717,9 +1733,9 @@ Pantallas.USUARIOS = {
     if (!confirmado) return;
 
     try {
-      await API.cambiarEstadoUsuario(id, activar);
-      Estado.usuarios = await API.listarUsuarios();
-      Estado.guardarLocal();
+      const datos = await API.cambiarEstadoUsuario(id, activar);
+
+      await this.refrescarLista(datos);
       Router.redibujar();
 
       aviso(activar ? "Acceso activado" : "Acceso desactivado", "exito");
@@ -1746,9 +1762,9 @@ Pantallas.USUARIOS = {
     if (!confirmado) return;
 
     try {
-      await API.eliminarUsuario(id);
-      Estado.usuarios = await API.listarUsuarios();
-      Estado.guardarLocal();
+      const datos = await API.eliminarUsuario(id);
+
+      await this.refrescarLista(datos);
       Router.redibujar();
 
       aviso("Usuario eliminado", "exito");
