@@ -1,0 +1,1267 @@
+/* =========================================================
+   ANESTESIA SEGURA — SERVIDOR (GOOGLE APPS SCRIPT)
+   =========================================================
+
+   Este código vive DENTRO de la hoja de cálculo de Google.
+   Se encarga de:
+
+     · verificar correos y contraseñas
+     · guardar los eventos y la actividad quirúrgica
+     · subir las fotografías a una carpeta de Drive
+     · devolver la información a la aplicación
+
+   SOBRE LAS CONTRASEÑAS
+   ---------------------
+   Nunca se guarda la contraseña. Se guarda su "huella"
+   (hash SHA-256 con una sal única por usuario). De la
+   huella no se puede sacar la contraseña de vuelta,
+   ni siquiera desde esta hoja.
+
+   Por eso una contraseña olvidada NO se puede recuperar:
+   solo se puede restablecer con una nueva clave temporal.
+
+   Instrucciones completas en GUIA-INSTALACION.md
+
+   ⚠️  Antes de usarlo por primera vez ejecute una sola vez
+       la función  PRIMERA_VEZ()  desde el menú Ejecutar.
+   ========================================================= */
+
+
+/* =========================================================
+   CONFIGURACIÓN
+   ========================================================= */
+
+var HOJA_USUARIOS  = 'Usuarios';
+var HOJA_EVENTOS   = 'Eventos';
+var HOJA_ACTIVIDAD = 'Actividad';
+var HOJA_ADDENDA   = 'Addenda';
+var HOJA_REGISTRO  = 'Registro de acceso';
+
+var CARPETA_FOTOS = 'Anestesia Segura — Fotografías';
+
+/* Duración de la sesión iniciada: 30 días */
+var DURACION_SESION_MS = 30 * 24 * 60 * 60 * 1000;
+
+/* Duración de una clave temporal: 72 horas */
+var DURACION_TEMPORAL_MS = 72 * 60 * 60 * 1000;
+
+/* Intentos fallidos antes de bloquear, y cuánto dura el bloqueo */
+var INTENTOS_MAXIMOS = 5;
+var BLOQUEO_MS = 15 * 60 * 1000;
+
+/* Largo mínimo de una contraseña definida por la persona */
+var LARGO_MINIMO_CLAVE = 8;
+
+
+/* =========================================================
+   ENCABEZADOS DE CADA HOJA
+   ========================================================= */
+
+var COLUMNAS_USUARIOS = [
+  'ID', 'Nombre', 'Correo', 'Rol', 'Activo',
+  'Huella', 'Sal', 'Debe_cambiar', 'Temporal_expira',
+  'Intentos_fallidos', 'Bloqueado_hasta',
+  'Ultimo_ingreso', 'Creado', 'Creado_por'
+];
+
+var COLUMNAS_EVENTOS = [
+  'ID', 'Fecha_evento', 'Iniciales', 'Edad', 'Unidad_edad', 'Sexo',
+  'Peso_kg', 'Talla_cm', 'ASA', 'Comorbilidades', 'Ubicacion',
+  'Especialidad', 'Procedimiento', 'Urgencia', 'Tecnica', 'Fase',
+  'Tipo_evento', 'Complicacion_primaria', 'Todas_complicaciones',
+  'Gravedad', 'Severidad', 'Intervenciones', 'Outcome',
+  'Preventabilidad', 'Narrativa', 'Fotografias',
+  'Reportado_por', 'Rol_reportante', 'Fecha_registro', 'DATOS_COMPLETOS'
+];
+
+var COLUMNAS_ACTIVIDAD = [
+  'ID', 'Desde', 'Hasta', 'Dias', 'Programadas', 'Realizadas',
+  'Suspendidas', 'Urgencias', 'Motivos_suspension',
+  'Registrado_por', 'Rol', 'Fecha_registro', 'DATOS_COMPLETOS'
+];
+
+var COLUMNAS_ADDENDA = [
+  'ID_evento', 'Texto', 'Autor', 'Rol', 'Fecha'
+];
+
+var COLUMNAS_REGISTRO = [
+  'Fecha', 'Nombre', 'Rol', 'Accion', 'Detalle'
+];
+
+
+/* =========================================================
+   PUNTO DE ENTRADA
+   ========================================================= */
+
+function doPost(e) {
+  try {
+    var peticion = JSON.parse(e.postData.contents);
+    var accion = peticion.accion;
+    var datos = peticion.datos || {};
+    var token = peticion.token || '';
+
+    /* Acciones que no necesitan sesión iniciada */
+    if (accion === 'entrar') {
+      return responder(true, entrar(datos.correo, datos.clave));
+    }
+
+    var sesion = verificarToken(token);
+
+    if (!sesion) {
+      return responder(false, null, 'SESION_INVALIDA');
+    }
+
+    switch (accion) {
+
+      case 'cambiarClave':
+        return responder(
+          true,
+          cambiarClave(sesion, datos.claveActual, datos.claveNueva)
+        );
+
+      case 'sincronizar':
+        return responder(true, sincronizar(sesion));
+
+      case 'guardarEvento':
+        return responder(true, guardarEvento(sesion, datos.evento));
+
+      case 'guardarActividad':
+        exigirGestion(sesion);
+        return responder(true, guardarActividad(sesion, datos.actividad));
+
+      case 'agregarAddendum':
+        return responder(
+          true,
+          agregarAddendum(sesion, datos.idEvento, datos.texto)
+        );
+
+      case 'listarUsuarios':
+        exigirGestion(sesion);
+        return responder(true, listarUsuarios());
+
+      case 'crearUsuario':
+        exigirGestion(sesion);
+        return responder(true, crearUsuario(sesion, datos.usuario));
+
+      case 'cambiarEstadoUsuario':
+        exigirGestion(sesion);
+        return responder(
+          true,
+          cambiarEstadoUsuario(sesion, datos.id, datos.activo)
+        );
+
+      case 'restablecerClave':
+        exigirGestion(sesion);
+        return responder(true, restablecerClave(sesion, datos.id));
+
+      case 'eliminarUsuario':
+        exigirGestion(sesion);
+        return responder(true, eliminarUsuario(sesion, datos.id));
+
+      default:
+        return responder(false, null, 'ACCION_DESCONOCIDA');
+    }
+
+  } catch (error) {
+    return responder(false, null, String(error.message || error));
+  }
+}
+
+/* Permite comprobar desde el navegador que el script vive */
+function doGet() {
+  return ContentService
+    .createTextOutput(JSON.stringify({
+      ok: true,
+      mensaje: 'Anestesia Segura — servidor activo',
+      hora: new Date().toISOString()
+    }))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function responder(ok, datos, error) {
+  return ContentService
+    .createTextOutput(JSON.stringify({
+      ok: ok,
+      datos: datos || null,
+      error: error || null
+    }))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+
+/* =========================================================
+   HUELLA DE CONTRASEÑA
+   =========================================================
+
+   huella = SHA-256( sal + contraseña )
+
+   La sal es un texto aleatorio distinto para cada persona.
+   Sirve para que dos personas con la misma contraseña
+   tengan huellas diferentes.
+   ========================================================= */
+
+function nuevaSal() {
+  return Utilities.getUuid().replace(/-/g, '');
+}
+
+function calcularHuella(clave, sal) {
+  var bytes = Utilities.computeDigest(
+    Utilities.DigestAlgorithm.SHA_256,
+    String(sal) + String(clave),
+    Utilities.Charset.UTF_8
+  );
+
+  return bytes.map(function (b) {
+    return ('0' + (b & 0xFF).toString(16)).slice(-2);
+  }).join('');
+}
+
+/* Comparación que no delata cuánto coincide */
+function huellasIguales(a, b) {
+  a = String(a || '');
+  b = String(b || '');
+
+  if (a.length !== b.length) return false;
+
+  var diferencia = 0;
+
+  for (var i = 0; i < a.length; i++) {
+    diferencia |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+
+  return diferencia === 0;
+}
+
+/* Clave temporal legible, fácil de dictar por teléfono */
+function generarClaveTemporal() {
+  var letras = 'ABCDEFGHJKLMNPQRSTUVWXYZ';   /* sin I ni O */
+  var numeros = '23456789';                   /* sin 0 ni 1 */
+  var texto = '';
+
+  for (var i = 0; i < 4; i++) {
+    texto += letras.charAt(Math.floor(Math.random() * letras.length));
+  }
+
+  texto += '-';
+
+  for (var j = 0; j < 4; j++) {
+    texto += numeros.charAt(Math.floor(Math.random() * numeros.length));
+  }
+
+  return texto;
+}
+
+
+/* =========================================================
+   SESIONES
+   ========================================================= */
+
+function claveSecreta() {
+  var propiedades = PropertiesService.getScriptProperties();
+  var clave = propiedades.getProperty('CLAVE_FIRMA');
+
+  if (!clave) {
+    clave = Utilities.getUuid() + Utilities.getUuid();
+    propiedades.setProperty('CLAVE_FIRMA', clave);
+  }
+
+  return clave;
+}
+
+function firmar(texto) {
+  var firma = Utilities.computeHmacSha256Signature(texto, claveSecreta());
+  return Utilities.base64EncodeWebSafe(firma);
+}
+
+function crearToken(usuario) {
+  var expira = new Date().getTime() + DURACION_SESION_MS;
+  var cuerpo = usuario.id + '|' + usuario.rol + '|' + expira;
+  return Utilities.base64EncodeWebSafe(cuerpo) + '.' + firmar(cuerpo);
+}
+
+function verificarToken(token) {
+  if (!token) return null;
+
+  var partes = String(token).split('.');
+  if (partes.length !== 2) return null;
+
+  var cuerpo;
+  try {
+    cuerpo = Utilities.newBlob(
+      Utilities.base64DecodeWebSafe(partes[0])
+    ).getDataAsString();
+  } catch (error) {
+    return null;
+  }
+
+  if (!huellasIguales(firmar(cuerpo), partes[1])) return null;
+
+  var campos = cuerpo.split('|');
+  if (campos.length !== 3) return null;
+
+  if (new Date().getTime() > Number(campos[2])) return null;
+
+  var usuario = buscarUsuarioPorId(campos[0]);
+  if (!usuario || usuario.activo === false) return null;
+
+  return {
+    id: usuario.id,
+    nombre: usuario.nombre,
+    correo: usuario.correo,
+    rol: usuario.rol,
+    debeCambiar: usuario.debeCambiar
+  };
+}
+
+function esGestion(rol) {
+  return ['ADMIN', 'JEFATURA_CLINICA', 'JEFATURA_ADMINISTRATIVA']
+    .indexOf(rol) >= 0;
+}
+
+function exigirGestion(sesion) {
+  if (!esGestion(sesion.rol)) {
+    throw new Error('SIN_PERMISO');
+  }
+}
+
+
+/* =========================================================
+   ENTRAR
+   ========================================================= */
+
+function entrar(correo, clave) {
+  var buscado = String(correo || '').trim().toLowerCase();
+
+  if (!buscado || !clave) throw new Error('CREDENCIALES_INVALIDAS');
+
+  var bloqueo = LockService.getScriptLock();
+  bloqueo.waitLock(20000);
+
+  try {
+    var hoja = obtenerHoja(HOJA_USUARIOS, COLUMNAS_USUARIOS);
+    var valores = hoja.getDataRange().getValues();
+    var fila = -1;
+    var usuario = null;
+
+    for (var i = 1; i < valores.length; i++) {
+      if (String(valores[i][2]).trim().toLowerCase() === buscado) {
+        fila = i + 1;
+        usuario = filaAUsuario(valores[i]);
+        break;
+      }
+    }
+
+    /*
+      Si el correo no existe se responde lo mismo que si la
+      contraseña fuera incorrecta, para no revelar quién
+      está registrado.
+    */
+    if (!usuario) throw new Error('CREDENCIALES_INVALIDAS');
+
+    if (usuario.activo === false) throw new Error('USUARIO_INACTIVO');
+
+    var ahora = new Date().getTime();
+
+    /* ¿Está bloqueado por intentos fallidos? */
+    if (usuario.bloqueadoHasta && ahora < usuario.bloqueadoHasta) {
+      var minutos = Math.ceil((usuario.bloqueadoHasta - ahora) / 60000);
+      throw new Error('BLOQUEADO_' + minutos);
+    }
+
+    /* ¿Es una clave temporal ya vencida? */
+    if (
+      usuario.debeCambiar &&
+      usuario.temporalExpira &&
+      ahora > usuario.temporalExpira
+    ) {
+      throw new Error('TEMPORAL_VENCIDA');
+    }
+
+    var huella = calcularHuella(clave, usuario.sal);
+
+    if (!huellasIguales(huella, usuario.huella)) {
+      var fallos = Number(usuario.intentosFallidos || 0) + 1;
+
+      hoja.getRange(fila, 10).setValue(fallos);
+
+      if (fallos >= INTENTOS_MAXIMOS) {
+        hoja.getRange(fila, 11).setValue(ahora + BLOQUEO_MS);
+        hoja.getRange(fila, 10).setValue(0);
+
+        anotar(
+          usuario.nombre, usuario.rol, 'Bloqueo por intentos fallidos', ''
+        );
+
+        throw new Error('BLOQUEADO_' + Math.ceil(BLOQUEO_MS / 60000));
+      }
+
+      throw new Error(
+        'CREDENCIALES_INVALIDAS_' + (INTENTOS_MAXIMOS - fallos)
+      );
+    }
+
+    /* Entrada correcta: se limpian los contadores */
+    hoja.getRange(fila, 10).setValue(0);
+    hoja.getRange(fila, 11).setValue('');
+    hoja.getRange(fila, 12).setValue(new Date().toISOString());
+
+    anotar(usuario.nombre, usuario.rol, 'Ingreso', '');
+
+    return {
+      token: crearToken(usuario),
+      nombre: usuario.nombre,
+      correo: usuario.correo,
+      rol: usuario.rol,
+      debeCambiar: usuario.debeCambiar === true
+    };
+
+  } finally {
+    bloqueo.releaseLock();
+  }
+}
+
+
+/* =========================================================
+   CAMBIAR LA PROPIA CONTRASEÑA
+   ========================================================= */
+
+function cambiarClave(sesion, claveActual, claveNueva) {
+  if (!claveNueva || String(claveNueva).length < LARGO_MINIMO_CLAVE) {
+    throw new Error('CLAVE_CORTA');
+  }
+
+  if (String(claveActual) === String(claveNueva)) {
+    throw new Error('CLAVE_REPETIDA');
+  }
+
+  var bloqueo = LockService.getScriptLock();
+  bloqueo.waitLock(20000);
+
+  try {
+    var hoja = obtenerHoja(HOJA_USUARIOS, COLUMNAS_USUARIOS);
+    var valores = hoja.getDataRange().getValues();
+
+    for (var i = 1; i < valores.length; i++) {
+      if (String(valores[i][0]) !== String(sesion.id)) continue;
+
+      var usuario = filaAUsuario(valores[i]);
+
+      var huellaActual = calcularHuella(claveActual, usuario.sal);
+
+      if (!huellasIguales(huellaActual, usuario.huella)) {
+        throw new Error('CLAVE_ACTUAL_INCORRECTA');
+      }
+
+      var sal = nuevaSal();
+      var fila = i + 1;
+
+      hoja.getRange(fila, 6).setValue(calcularHuella(claveNueva, sal));
+      hoja.getRange(fila, 7).setValue(sal);
+      hoja.getRange(fila, 8).setValue(false);   /* ya no debe cambiar */
+      hoja.getRange(fila, 9).setValue('');      /* sin expiración */
+      hoja.getRange(fila, 10).setValue(0);
+      hoja.getRange(fila, 11).setValue('');
+
+      anotar(sesion.nombre, sesion.rol, 'Cambio de contraseña', '');
+
+      return { ok: true };
+    }
+
+    throw new Error('USUARIO_NO_ENCONTRADO');
+
+  } finally {
+    bloqueo.releaseLock();
+  }
+}
+
+
+/* =========================================================
+   USUARIOS
+   ========================================================= */
+
+function filaAUsuario(fila) {
+  return {
+    id: String(fila[0]),
+    nombre: String(fila[1]),
+    correo: String(fila[2]).trim().toLowerCase(),
+    rol: String(fila[3]),
+    activo: fila[4] !== false && fila[4] !== 'NO',
+    huella: String(fila[5]),
+    sal: String(fila[6]),
+    debeCambiar: fila[7] === true || fila[7] === 'SI',
+    temporalExpira: fila[8] ? Number(fila[8]) : 0,
+    intentosFallidos: Number(fila[9] || 0),
+    bloqueadoHasta: fila[10] ? Number(fila[10]) : 0,
+    ultimoIngreso: fila[11] ? String(fila[11]) : '',
+    creado: fila[12] ? String(fila[12]) : ''
+  };
+}
+
+function leerUsuarios() {
+  var hoja = obtenerHoja(HOJA_USUARIOS, COLUMNAS_USUARIOS);
+  var valores = hoja.getDataRange().getValues();
+  var lista = [];
+
+  for (var i = 1; i < valores.length; i++) {
+    if (!valores[i][0]) continue;
+    lista.push(filaAUsuario(valores[i]));
+  }
+
+  return lista;
+}
+
+function buscarUsuarioPorId(id) {
+  var usuarios = leerUsuarios();
+
+  for (var i = 0; i < usuarios.length; i++) {
+    if (usuarios[i].id === String(id)) return usuarios[i];
+  }
+
+  return null;
+}
+
+/*
+  La aplicación nunca recibe huellas ni sales.
+  Solo lo necesario para mostrar la lista.
+*/
+function listarUsuarios() {
+  var eventos = contarEventosPorAutor();
+
+  return leerUsuarios().map(function (usuario) {
+    return {
+      id: usuario.id,
+      nombre: usuario.nombre,
+      correo: usuario.correo,
+      rol: usuario.rol,
+      activo: usuario.activo,
+      debeCambiar: usuario.debeCambiar,
+      ultimoIngreso: usuario.ultimoIngreso,
+      creado: usuario.creado,
+      reportes: eventos[usuario.nombre] || 0
+    };
+  });
+}
+
+function contarEventosPorAutor() {
+  var hoja = obtenerHoja(HOJA_EVENTOS, COLUMNAS_EVENTOS);
+  var ultima = hoja.getLastRow();
+  var conteo = {};
+
+  if (ultima < 2) return conteo;
+
+  var columna = COLUMNAS_EVENTOS.indexOf('Reportado_por') + 1;
+  var valores = hoja.getRange(2, columna, ultima - 1, 1).getValues();
+
+  valores.forEach(function (fila) {
+    var autor = String(fila[0] || '');
+    if (autor) conteo[autor] = (conteo[autor] || 0) + 1;
+  });
+
+  return conteo;
+}
+
+function crearUsuario(sesion, usuario) {
+  if (!usuario || !usuario.nombre || !usuario.correo) {
+    throw new Error('DATOS_INCOMPLETOS');
+  }
+
+  var correo = String(usuario.correo).trim().toLowerCase();
+
+  if (correo.indexOf('@') < 1) throw new Error('CORREO_INVALIDO');
+
+  var existentes = leerUsuarios();
+
+  for (var i = 0; i < existentes.length; i++) {
+    if (existentes[i].correo === correo) {
+      throw new Error('CORREO_EN_USO');
+    }
+  }
+
+  var claveTemporal = generarClaveTemporal();
+  var sal = nuevaSal();
+
+  var bloqueo = LockService.getScriptLock();
+  bloqueo.waitLock(20000);
+
+  try {
+    obtenerHoja(HOJA_USUARIOS, COLUMNAS_USUARIOS).appendRow([
+      'U' + new Date().getTime(),
+      usuario.nombre.trim(),
+      correo,
+      usuario.rol,
+      true,
+      calcularHuella(claveTemporal, sal),
+      sal,
+      true,                                          /* debe cambiar */
+      new Date().getTime() + DURACION_TEMPORAL_MS,   /* expira */
+      0,
+      '',
+      '',
+      new Date().toISOString(),
+      sesion.nombre
+    ]);
+
+  } finally {
+    bloqueo.releaseLock();
+  }
+
+  anotar(sesion.nombre, sesion.rol, 'Crear usuario', usuario.nombre);
+
+  /*
+    Esta es la única vez que la clave temporal viaja en claro.
+    Después ya no existe en ningún lado, solo su huella.
+  */
+  return {
+    claveTemporal: claveTemporal,
+    correo: correo,
+    horasValida: Math.round(DURACION_TEMPORAL_MS / 3600000)
+  };
+}
+
+function restablecerClave(sesion, id) {
+  var claveTemporal = generarClaveTemporal();
+  var sal = nuevaSal();
+
+  var bloqueo = LockService.getScriptLock();
+  bloqueo.waitLock(20000);
+
+  try {
+    var hoja = obtenerHoja(HOJA_USUARIOS, COLUMNAS_USUARIOS);
+    var valores = hoja.getDataRange().getValues();
+
+    for (var i = 1; i < valores.length; i++) {
+      if (String(valores[i][0]) !== String(id)) continue;
+
+      var fila = i + 1;
+
+      hoja.getRange(fila, 6).setValue(calcularHuella(claveTemporal, sal));
+      hoja.getRange(fila, 7).setValue(sal);
+      hoja.getRange(fila, 8).setValue(true);
+      hoja.getRange(fila, 9)
+          .setValue(new Date().getTime() + DURACION_TEMPORAL_MS);
+      hoja.getRange(fila, 10).setValue(0);
+      hoja.getRange(fila, 11).setValue('');
+
+      anotar(
+        sesion.nombre, sesion.rol,
+        'Restablecer contraseña', String(valores[i][1])
+      );
+
+      return {
+        claveTemporal: claveTemporal,
+        correo: String(valores[i][2]),
+        nombre: String(valores[i][1]),
+        horasValida: Math.round(DURACION_TEMPORAL_MS / 3600000)
+      };
+    }
+
+    throw new Error('USUARIO_NO_ENCONTRADO');
+
+  } finally {
+    bloqueo.releaseLock();
+  }
+}
+
+function cambiarEstadoUsuario(sesion, id, activo) {
+  var hoja = obtenerHoja(HOJA_USUARIOS, COLUMNAS_USUARIOS);
+  var valores = hoja.getDataRange().getValues();
+
+  for (var i = 1; i < valores.length; i++) {
+    if (String(valores[i][0]) !== String(id)) continue;
+
+    if (String(id) === String(sesion.id) && !activo) {
+      throw new Error('NO_PUEDE_DESACTIVARSE');
+    }
+
+    hoja.getRange(i + 1, 5).setValue(activo === true);
+
+    anotar(
+      sesion.nombre, sesion.rol,
+      activo ? 'Activar usuario' : 'Desactivar usuario',
+      String(valores[i][1])
+    );
+
+    return { ok: true };
+  }
+
+  throw new Error('USUARIO_NO_ENCONTRADO');
+}
+
+/*
+  Solo se borra de verdad a quien nunca reportó nada.
+  Si ya tiene reportes, borrarlo dejaría registros firmados
+  por alguien que no existe, y la trazabilidad se rompe.
+*/
+function eliminarUsuario(sesion, id) {
+  if (String(id) === String(sesion.id)) {
+    throw new Error('NO_PUEDE_ELIMINARSE');
+  }
+
+  var bloqueo = LockService.getScriptLock();
+  bloqueo.waitLock(20000);
+
+  try {
+    var hoja = obtenerHoja(HOJA_USUARIOS, COLUMNAS_USUARIOS);
+    var valores = hoja.getDataRange().getValues();
+
+    for (var i = 1; i < valores.length; i++) {
+      if (String(valores[i][0]) !== String(id)) continue;
+
+      var nombre = String(valores[i][1]);
+      var conteo = contarEventosPorAutor();
+
+      if ((conteo[nombre] || 0) > 0) {
+        throw new Error('TIENE_REPORTES_' + conteo[nombre]);
+      }
+
+      hoja.deleteRow(i + 1);
+
+      anotar(sesion.nombre, sesion.rol, 'Eliminar usuario', nombre);
+
+      return { ok: true, nombre: nombre };
+    }
+
+    throw new Error('USUARIO_NO_ENCONTRADO');
+
+  } finally {
+    bloqueo.releaseLock();
+  }
+}
+
+
+/* =========================================================
+   SINCRONIZACIÓN
+   ========================================================= */
+
+function sincronizar(sesion) {
+  var eventos = leerEventos();
+  var addenda = leerAddenda();
+
+  eventos.forEach(function (evento) {
+    evento.addenda = addenda.filter(function (nota) {
+      return nota.idEvento === evento.id;
+    });
+  });
+
+  if (!esGestion(sesion.rol)) {
+    eventos = eventos.filter(function (evento) {
+      return evento.createdBy === sesion.nombre;
+    });
+
+    return { eventos: eventos, actividad: [], usuarios: [] };
+  }
+
+  return {
+    eventos: eventos,
+    actividad: leerActividad(),
+    usuarios: listarUsuarios()
+  };
+}
+
+function leerEventos() {
+  var hoja = obtenerHoja(HOJA_EVENTOS, COLUMNAS_EVENTOS);
+  var valores = hoja.getDataRange().getValues();
+  var columnaJSON = COLUMNAS_EVENTOS.indexOf('DATOS_COMPLETOS');
+  var lista = [];
+
+  for (var i = 1; i < valores.length; i++) {
+    if (!valores[i][0]) continue;
+
+    try {
+      lista.push(JSON.parse(valores[i][columnaJSON]));
+    } catch (error) {
+      lista.push({
+        id: String(valores[i][0]),
+        eventDate: String(valores[i][1]),
+        patientInitials: String(valores[i][2]),
+        specialty: String(valores[i][11]),
+        procedure: String(valores[i][12]),
+        primaryComplication: String(valores[i][17]),
+        severity: Number(valores[i][19]) || 0,
+        severityLabel: String(valores[i][20]),
+        createdBy: String(valores[i][26]),
+        complications: [],
+        anesthesiaTechniques: []
+      });
+    }
+  }
+
+  return lista.reverse();
+}
+
+function leerActividad() {
+  var hoja = obtenerHoja(HOJA_ACTIVIDAD, COLUMNAS_ACTIVIDAD);
+  var valores = hoja.getDataRange().getValues();
+  var columnaJSON = COLUMNAS_ACTIVIDAD.indexOf('DATOS_COMPLETOS');
+  var lista = [];
+
+  for (var i = 1; i < valores.length; i++) {
+    if (!valores[i][0]) continue;
+
+    try {
+      lista.push(JSON.parse(valores[i][columnaJSON]));
+    } catch (error) {
+      lista.push({
+        id: String(valores[i][0]),
+        desde: String(valores[i][1]),
+        hasta: String(valores[i][2]),
+        scheduled: Number(valores[i][4]) || 0,
+        completed: Number(valores[i][5]) || 0,
+        cancelled: Number(valores[i][6]) || 0,
+        emergency: Number(valores[i][7]) || 0,
+        cancellationReasons: {}
+      });
+    }
+  }
+
+  return lista.reverse();
+}
+
+function leerAddenda() {
+  var hoja = obtenerHoja(HOJA_ADDENDA, COLUMNAS_ADDENDA);
+  var valores = hoja.getDataRange().getValues();
+  var lista = [];
+
+  for (var i = 1; i < valores.length; i++) {
+    if (!valores[i][0]) continue;
+
+    lista.push({
+      idEvento: String(valores[i][0]),
+      texto: String(valores[i][1]),
+      autor: String(valores[i][2]),
+      rol: String(valores[i][3]),
+      fecha: String(valores[i][4])
+    });
+  }
+
+  return lista;
+}
+
+
+/* =========================================================
+   GUARDAR UN EVENTO
+   ========================================================= */
+
+function guardarEvento(sesion, evento) {
+  if (!evento || !evento.id) throw new Error('EVENTO_INVALIDO');
+
+  var bloqueo = LockService.getScriptLock();
+  bloqueo.waitLock(30000);
+
+  try {
+    var hoja = obtenerHoja(HOJA_EVENTOS, COLUMNAS_EVENTOS);
+
+    if (existeId(hoja, evento.id)) {
+      evento.id = nuevoIdEvento(hoja);
+    }
+
+    evento.createdBy = sesion.nombre;
+    evento.createdByRole = sesion.rol;
+    evento.createdAt = evento.createdAt || new Date().toISOString();
+    evento.immutable = true;
+
+    evento.photos = subirFotos(evento.photos, evento.id);
+
+    hoja.appendRow([
+      evento.id,
+      evento.eventDate,
+      evento.patientInitials,
+      evento.age,
+      evento.ageUnit,
+      evento.sex,
+      evento.weight,
+      evento.height || '',
+      evento.asa,
+      (evento.comorbidities || []).join(' | '),
+      evento.location,
+      evento.specialty,
+      evento.procedure,
+      evento.urgency,
+      (evento.anesthesiaTechniques || []).join(' | '),
+      evento.phase,
+      evento.eventType,
+      evento.primaryComplication,
+      (evento.complications || []).map(function (c) {
+        return c.category + ': ' + c.name;
+      }).join(' | '),
+      evento.severity,
+      evento.severityLabel,
+      (evento.interventions || []).join(' | '),
+      evento.outcome,
+      evento.preventability,
+      evento.narrative,
+      (evento.photos || []).map(function (f) {
+        return f.url;
+      }).join(' | '),
+      evento.createdBy,
+      evento.createdByRole,
+      evento.createdAt,
+      JSON.stringify(evento)
+    ]);
+
+  } finally {
+    bloqueo.releaseLock();
+  }
+
+  anotar(sesion.nombre, sesion.rol, 'Registrar evento', evento.id);
+
+  return evento;
+}
+
+function existeId(hoja, id) {
+  var ultima = hoja.getLastRow();
+  if (ultima < 2) return false;
+
+  var valores = hoja.getRange(2, 1, ultima - 1, 1).getValues();
+
+  for (var i = 0; i < valores.length; i++) {
+    if (String(valores[i][0]) === String(id)) return true;
+  }
+
+  return false;
+}
+
+function nuevoIdEvento(hoja) {
+  var numero = Math.max(hoja.getLastRow(), 1);
+  var anio = new Date().getFullYear();
+  var id;
+
+  do {
+    numero++;
+    id = 'AE-' + anio + '-' + ('000000' + numero).slice(-6);
+  } while (existeId(hoja, id));
+
+  return id;
+}
+
+
+/* =========================================================
+   FOTOGRAFÍAS EN DRIVE
+   ========================================================= */
+
+function carpetaFotos() {
+  var carpetas = DriveApp.getFoldersByName(CARPETA_FOTOS);
+  if (carpetas.hasNext()) return carpetas.next();
+  return DriveApp.createFolder(CARPETA_FOTOS);
+}
+
+function subirFotos(fotos, idEvento) {
+  if (!fotos || fotos.length === 0) return [];
+
+  var carpeta = carpetaFotos();
+  var resultado = [];
+
+  for (var i = 0; i < fotos.length; i++) {
+    var foto = fotos[i];
+
+    if (foto.url) {
+      resultado.push({ url: foto.url, nombre: foto.nombre || '' });
+      continue;
+    }
+
+    if (!foto.datos) continue;
+
+    try {
+      var partes = String(foto.datos).split(',');
+      var bytes = Utilities.base64Decode(partes[1]);
+
+      var blob = Utilities.newBlob(
+        bytes, 'image/jpeg', idEvento + '-foto-' + (i + 1) + '.jpg'
+      );
+
+      var archivo = carpeta.createFile(blob);
+      archivo.setDescription('Evento ' + idEvento);
+
+      resultado.push({
+        url: archivo.getUrl(),
+        id: archivo.getId(),
+        nombre: archivo.getName()
+      });
+
+    } catch (error) {
+      resultado.push({ error: String(error.message || error) });
+    }
+  }
+
+  return resultado;
+}
+
+
+/* =========================================================
+   ACTIVIDAD QUIRÚRGICA (POR RANGO DE FECHAS)
+   ========================================================= */
+
+function guardarActividad(sesion, actividad) {
+  if (!actividad || !actividad.desde || !actividad.hasta) {
+    throw new Error('ACTIVIDAD_INVALIDA');
+  }
+
+  var bloqueo = LockService.getScriptLock();
+  bloqueo.waitLock(20000);
+
+  try {
+    var hoja = obtenerHoja(HOJA_ACTIVIDAD, COLUMNAS_ACTIVIDAD);
+
+    actividad.createdBy = sesion.nombre;
+    actividad.createdByRole = sesion.rol;
+    actividad.createdAt = actividad.createdAt || new Date().toISOString();
+
+    var motivos = actividad.cancellationReasons || {};
+
+    hoja.appendRow([
+      actividad.id,
+      actividad.desde,
+      actividad.hasta,
+      actividad.dias || '',
+      actividad.scheduled,
+      actividad.completed,
+      actividad.cancelled,
+      actividad.emergency,
+      Object.keys(motivos).map(function (clave) {
+        return clave + ': ' + motivos[clave];
+      }).join(' | '),
+      actividad.createdBy,
+      actividad.createdByRole,
+      actividad.createdAt,
+      JSON.stringify(actividad)
+    ]);
+
+  } finally {
+    bloqueo.releaseLock();
+  }
+
+  anotar(
+    sesion.nombre, sesion.rol,
+    'Registrar actividad',
+    actividad.desde + ' a ' + actividad.hasta
+  );
+
+  return actividad;
+}
+
+
+/* =========================================================
+   ADDENDA
+   ========================================================= */
+
+function agregarAddendum(sesion, idEvento, texto) {
+  if (!idEvento || !texto) throw new Error('DATOS_INCOMPLETOS');
+
+  obtenerHoja(HOJA_ADDENDA, COLUMNAS_ADDENDA).appendRow([
+    idEvento,
+    texto,
+    sesion.nombre,
+    sesion.rol,
+    new Date().toISOString()
+  ]);
+
+  anotar(sesion.nombre, sesion.rol, 'Addendum', idEvento);
+
+  return { ok: true };
+}
+
+
+/* =========================================================
+   REGISTRO DE ACCESO (AUDITORÍA)
+   ========================================================= */
+
+function anotar(nombre, rol, accion, detalle) {
+  try {
+    obtenerHoja(HOJA_REGISTRO, COLUMNAS_REGISTRO).appendRow([
+      new Date().toISOString(),
+      nombre || '',
+      rol || '',
+      accion || '',
+      detalle || ''
+    ]);
+  } catch (error) {
+    /* La auditoría nunca debe bloquear el guardado de un dato */
+  }
+}
+
+
+/* =========================================================
+   AYUDAS DE HOJA
+   ========================================================= */
+
+function obtenerHoja(nombre, columnas) {
+  var libro = SpreadsheetApp.getActiveSpreadsheet();
+  var hoja = libro.getSheetByName(nombre);
+
+  if (!hoja) {
+    hoja = libro.insertSheet(nombre);
+    hoja.appendRow(columnas);
+    hoja.getRange(1, 1, 1, columnas.length)
+        .setFontWeight('bold')
+        .setBackground('#E8F3F7');
+    hoja.setFrozenRows(1);
+  }
+
+  return hoja;
+}
+
+
+/* =========================================================
+   PREPARACIÓN INICIAL
+   ========================================================= */
+
+function PRIMERA_VEZ() {
+  obtenerHoja(HOJA_USUARIOS,  COLUMNAS_USUARIOS);
+  obtenerHoja(HOJA_EVENTOS,   COLUMNAS_EVENTOS);
+  obtenerHoja(HOJA_ACTIVIDAD, COLUMNAS_ACTIVIDAD);
+  obtenerHoja(HOJA_ADDENDA,   COLUMNAS_ADDENDA);
+  obtenerHoja(HOJA_REGISTRO,  COLUMNAS_REGISTRO);
+
+  claveSecreta();
+
+  var interfaz = SpreadsheetApp.getUi();
+  var usuarios = leerUsuarios();
+
+  if (usuarios.length > 0) {
+    interfaz.alert(
+      'Las hojas ya estaban creadas.\n\n' +
+      'Hay ' + usuarios.length + ' usuario(s) registrado(s).\n\n' +
+      'Si olvidó su contraseña, use el menú ' +
+      '«Anestesia Segura → Restablecer una contraseña».'
+    );
+    return;
+  }
+
+  /* Se pide el correo del administrador */
+  var respuesta = interfaz.prompt(
+    'Primer administrador',
+    'Escriba el correo electrónico con el que va a ingresar ' +
+    'a la aplicación:',
+    interfaz.ButtonSet.OK_CANCEL
+  );
+
+  if (respuesta.getSelectedButton() !== interfaz.Button.OK) return;
+
+  var correo = respuesta.getResponseText().trim().toLowerCase();
+
+  if (correo.indexOf('@') < 1) {
+    interfaz.alert('Ese correo no parece válido. Vuelva a ejecutar.');
+    return;
+  }
+
+  var claveTemporal = generarClaveTemporal();
+  var sal = nuevaSal();
+
+  obtenerHoja(HOJA_USUARIOS, COLUMNAS_USUARIOS).appendRow([
+    'U' + new Date().getTime(),
+    'Administrador',
+    correo,
+    'ADMIN',
+    true,
+    calcularHuella(claveTemporal, sal),
+    sal,
+    true,
+    new Date().getTime() + DURACION_TEMPORAL_MS,
+    0,
+    '',
+    '',
+    new Date().toISOString(),
+    'Instalación'
+  ]);
+
+  interfaz.alert(
+    'Todo listo\n\n' +
+    'Correo: ' + correo + '\n' +
+    'Clave temporal: ' + claveTemporal + '\n\n' +
+    'Anótela AHORA: esta es la única vez que aparece. ' +
+    'En la hoja solo queda su huella, no la clave.\n\n' +
+    'Vence en ' + Math.round(DURACION_TEMPORAL_MS / 3600000) +
+    ' horas y la aplicación le pedirá cambiarla al ingresar.\n\n' +
+    'Si la pierde, use el menú «Anestesia Segura → ' +
+    'Restablecer una contraseña».'
+  );
+}
+
+
+/* =========================================================
+   MENÚ DENTRO DE LA HOJA
+   ========================================================= */
+
+function onOpen() {
+  SpreadsheetApp.getUi()
+    .createMenu('Anestesia Segura')
+    .addItem('Preparar por primera vez', 'PRIMERA_VEZ')
+    .addItem('Restablecer una contraseña', 'RESTABLECER_DESDE_HOJA')
+    .addItem('Ver usuarios', 'VER_USUARIOS')
+    .addToUi();
+}
+
+/*
+  Rescate para cuando el administrador olvida su propia clave
+  y no puede entrar a la aplicación para restablecerla.
+*/
+function RESTABLECER_DESDE_HOJA() {
+  var interfaz = SpreadsheetApp.getUi();
+
+  var respuesta = interfaz.prompt(
+    'Restablecer contraseña',
+    'Escriba el correo de la persona:',
+    interfaz.ButtonSet.OK_CANCEL
+  );
+
+  if (respuesta.getSelectedButton() !== interfaz.Button.OK) return;
+
+  var correo = respuesta.getResponseText().trim().toLowerCase();
+  var hoja = obtenerHoja(HOJA_USUARIOS, COLUMNAS_USUARIOS);
+  var valores = hoja.getDataRange().getValues();
+
+  for (var i = 1; i < valores.length; i++) {
+    if (String(valores[i][2]).trim().toLowerCase() !== correo) continue;
+
+    var claveTemporal = generarClaveTemporal();
+    var sal = nuevaSal();
+    var fila = i + 1;
+
+    hoja.getRange(fila, 6).setValue(calcularHuella(claveTemporal, sal));
+    hoja.getRange(fila, 7).setValue(sal);
+    hoja.getRange(fila, 8).setValue(true);
+    hoja.getRange(fila, 9)
+        .setValue(new Date().getTime() + DURACION_TEMPORAL_MS);
+    hoja.getRange(fila, 10).setValue(0);
+    hoja.getRange(fila, 11).setValue('');
+
+    anotar('(desde la hoja)', 'ADMIN', 'Restablecer contraseña', correo);
+
+    interfaz.alert(
+      'Contraseña restablecida\n\n' +
+      String(valores[i][1]) + '\n' +
+      correo + '\n\n' +
+      'Clave temporal: ' + claveTemporal + '\n\n' +
+      'Anótela ahora. Vence en ' +
+      Math.round(DURACION_TEMPORAL_MS / 3600000) + ' horas.'
+    );
+
+    return;
+  }
+
+  interfaz.alert('No hay ningún usuario con ese correo.');
+}
+
+function VER_USUARIOS() {
+  var usuarios = leerUsuarios();
+
+  if (usuarios.length === 0) {
+    SpreadsheetApp.getUi().alert(
+      'Todavía no hay usuarios.\n\nEjecute «Preparar por primera vez».'
+    );
+    return;
+  }
+
+  var texto = usuarios.map(function (usuario) {
+    return usuario.nombre + '  ·  ' + usuario.correo + '\n' +
+           '   ' + usuario.rol +
+           (usuario.activo ? '' : '  [DESACTIVADO]') +
+           (usuario.debeCambiar ? '  [clave temporal sin usar]' : '');
+  }).join('\n\n');
+
+  SpreadsheetApp.getUi().alert(
+    'Usuarios\n\n' + texto +
+    '\n\nLas contraseñas no se pueden ver: en la hoja solo hay ' +
+    'huellas. Para dar una nueva use «Restablecer una contraseña».'
+  );
+}

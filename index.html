@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport"
+        content="width=device-width, initial-scale=1, viewport-fit=cover" />
+
+  <title>Anestesia Segura</title>
+
+  <meta name="description"
+        content="Registro y análisis de eventos en anestesiología." />
+
+  <!-- Apariencia de aplicación en el teléfono -->
+  <meta name="theme-color" content="#145A72" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Anestesia Segura" />
+
+  <!-- Este registro nunca debe aparecer en buscadores -->
+  <meta name="robots" content="noindex, nofollow, noarchive" />
+
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="./iconos/icono-192.png" />
+  <link rel="icon" href="./iconos/icono-192.png" />
+
+  <link rel="stylesheet" href="./css/estilos.css" />
+</head>
+
+<body>
+
+  <div id="app">
+    <div class="pantalla-acceso">
+      <div class="acceso-marca">
+        <div class="acceso-escudo">🩺</div>
+        <p class="logo">ANESTESIA SEGURA</p>
+        <p class="subtitulo">Cargando…</p>
+      </div>
+    </div>
+  </div>
+
+  <noscript>
+    <div style="padding:24px;text-align:center">
+      <h1>Anestesia Segura</h1>
+      <p>
+        Esta aplicación necesita JavaScript activado.
+        Actívelo en la configuración de su navegador y
+        vuelva a cargar la página.
+      </p>
+    </div>
+  </noscript>
+
+  <!--
+    El orden importa: primero la configuración y los datos,
+    luego el núcleo, después las pantallas y al final el
+    arranque.
+  -->
+  <script src="./js/config.js"></script>
+  <script src="./js/datos.js"></script>
+  <script src="./js/nucleo.js"></script>
+  <script src="./js/api.js"></script>
+  <script src="./js/estado.js"></script>
+  <script src="./js/incidencias.js"></script>
+  <script src="./js/pantallas-basicas.js"></script>
+  <script src="./js/pantalla-formulario.js"></script>
+  <script src="./js/pantallas-eventos.js"></script>
+  <script src="./js/pantallas-gestion.js"></script>
+  <script src="./js/pantalla-informe.js"></script>
+  <script src="./js/app.js"></script>
+
+</body>
+</html>
