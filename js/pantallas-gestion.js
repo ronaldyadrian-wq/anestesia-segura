@@ -408,6 +408,7 @@ Pantallas.ACTIVIDAD = {
 
     const registro = {
       id: crearIdActividad(),
+      uid: crearHuellaEnvio(),
       createdAt: new Date().toISOString(),
       createdBy: Estado.usuario.nombre,
       createdByRole: Estado.usuario.rol,

@@ -48,7 +48,16 @@ const Router = {
       return;
     }
 
+    /* Se avisa a la pantalla que se está dejando */
+    const anterior = Pantallas[this.actual];
+    if (anterior && anterior.alSalir) {
+      anterior.alSalir();
+    }
+
+    const reemplazar = Boolean(opciones && opciones.reemplazar);
+
     if (
+      !reemplazar &&
       !(opciones && opciones.sinHistorial) &&
       this.actual &&
       this.actual !== destino
@@ -66,9 +75,21 @@ const Router = {
 
     window.scrollTo({ top: 0 });
 
-    /* Permite usar el botón «atrás» del teléfono */
+    /*
+      Permite usar el botón «atrás» del teléfono.
+
+      Con «reemplazar» se pisa la entrada anterior en vez de
+      agregar una nueva: así el botón atrás no puede devolver
+      a un reporte que ya se envió.
+    */
     try {
-      history.pushState({ pantalla: destino }, "", "#" + destino);
+      const estado = { pantalla: destino };
+
+      if (reemplazar) {
+        history.replaceState(estado, "", "#" + destino);
+      } else {
+        history.pushState(estado, "", "#" + destino);
+      }
     } catch (error) {
       void error;
     }
@@ -79,6 +100,18 @@ const Router = {
      ------------------------------------------------------- */
 
   volver() {
+    const pantalla = Pantallas[this.actual];
+
+    /*
+      Hay pantallas de las que no se vuelve, como la
+      confirmación de un reporte ya enviado.
+    */
+    if (pantalla && pantalla.bloqueaRetroceso) {
+      this.historial = [];
+      this.ir("INICIO", { reemplazar: true });
+      return;
+    }
+
     /* El formulario tiene su propia lógica de retroceso */
     if (this.actual === "EVENTO_NUEVO") {
       Pantallas.EVENTO_NUEVO.atras();
@@ -86,6 +119,9 @@ const Router = {
     }
 
     const anterior = this.historial.pop() || "INICIO";
+
+    if (pantalla && pantalla.alSalir) pantalla.alSalir();
+
     this.actual = anterior;
     this.redibujar();
     window.scrollTo({ top: 0 });
@@ -134,6 +170,19 @@ const Router = {
 
 window.addEventListener("popstate", () => {
   if (Router.actual === "ACCESO" || Router.actual === "INICIO") return;
+
+  /*
+    En la confirmación de envío, el botón «atrás» del teléfono
+    lleva al inicio, nunca de vuelta al reporte enviado.
+  */
+  const pantalla = Pantallas[Router.actual];
+
+  if (pantalla && pantalla.bloqueaRetroceso) {
+    Router.historial = [];
+    Router.ir("INICIO", { reemplazar: true });
+    return;
+  }
+
   Router.volver();
 });
 

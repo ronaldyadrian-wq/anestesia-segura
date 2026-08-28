@@ -25,11 +25,18 @@ const Formulario = {
   paso: 1,
   enviando: false,
 
+  /*
+    Queda en true apenas se envía el reporte. Impide que un
+    segundo toque, o una vuelta atrás, lo guarden de nuevo.
+  */
+  yaEnviado: false,
+
   datos: {},
 
   reiniciar() {
     this.paso = 1;
     this.enviando = false;
+    this.yaEnviado = false;
 
     this.datos = {
       /* Paso 1 */
@@ -1033,7 +1040,18 @@ Pantallas.EVENTO_NUEVO = {
      ------------------------------------------------------- */
 
   async guardar() {
+    /* Dos candados contra el doble envío */
     if (Formulario.enviando) return;
+
+    if (Formulario.yaEnviado) {
+      await avisar(
+        "Este reporte ya fue enviado",
+        "No se puede enviar dos veces el mismo registro.\n\n" +
+          "Para registrar otro caso, empiece un reporte nuevo."
+      );
+      Router.ir("EVENTO_NUEVO");
+      return;
+    }
 
     /* Se revalidan todos los pasos antes de enviar */
     for (let paso = 1; paso <= 4; paso++) {
@@ -1061,6 +1079,11 @@ Pantallas.EVENTO_NUEVO = {
 
     const evento = {
       id,
+
+      /* Huella única: es lo que impide que Google guarde
+         el mismo reporte dos veces */
+      uid: crearHuellaEnvio(),
+
       createdAt: new Date().toISOString(),
       createdBy: Estado.usuario.nombre,
       createdByRole: Estado.usuario.rol,
@@ -1102,6 +1125,7 @@ Pantallas.EVENTO_NUEVO = {
     };
 
     Formulario.enviando = true;
+    Formulario.yaEnviado = true;
 
     const boton = $("[data-accion='guardar']");
     if (boton) {
@@ -1113,6 +1137,8 @@ Pantallas.EVENTO_NUEVO = {
        Primero se guarda aquí. Nunca se pierde el reporte.
        ----------------------------------------------------- */
 
+    let pendiente = false;
+
     if (API.configurada()) {
       try {
         const guardado = await API.guardarEvento(evento);
@@ -1122,11 +1148,6 @@ Pantallas.EVENTO_NUEVO = {
           fotos en Drive, y sin la imagen pesada.
         */
         Estado.agregarEvento(guardado || evento);
-
-        await avisar(
-          "✓ Registro guardado",
-          "El evento " + id + " fue registrado correctamente."
-        );
 
       } catch (error) {
         /* Sin señal: queda en la cola y se envía después */
@@ -1138,26 +1159,193 @@ Pantallas.EVENTO_NUEVO = {
         Estado.encolar("guardarEvento", { evento: liviano });
         Estado.agregarEvento({ ...evento, _pendiente: true });
 
-        await avisar(
-          "Guardado en el teléfono",
-          "No hubo conexión con Google.\n\n" +
-            "El reporte " + id + " quedó guardado aquí y se enviará " +
-            "automáticamente en cuanto haya señal.\n\n" +
-            "No cierre sesión hasta que se haya enviado."
-        );
+        pendiente = true;
       }
     } else {
       Estado.agregarEvento(evento);
-
-      await avisar(
-        "✓ Registro guardado",
-        "El evento " + id + " se guardó en este teléfono " +
-          "(modo de prueba, sin conexión a Google)."
-      );
     }
 
     Formulario.enviando = false;
-    Router.ir("EVENTOS");
+
+    /* Pantalla de confirmación, sin vuelta atrás posible */
+    Enviado.mostrar({
+      id,
+      pendiente,
+      complicacion: primaria ? primaria.name : "",
+      gravedad: d.severity,
+      fotos: evento.photos.length,
+    });
+  },
+};
+
+/* =========================================================
+   CONFIRMACIÓN DE ENVÍO
+   =========================================================
+
+   Una vez aquí no se puede volver al formulario: el reporte
+   quedó cerrado. Al cabo de unos segundos la aplicación
+   abre un reporte nuevo, en blanco.
+   ========================================================= */
+
+const Enviado = {
+
+  datos: null,
+  segundos: 6,
+  reloj: null,
+
+  mostrar(datos) {
+    this.datos = datos;
+    this.segundos = 6;
+
+    /*
+      Se borra el rastro del formulario para que ni el botón
+      «atrás» del teléfono pueda devolver al reporte enviado.
+    */
+    Router.historial = [];
+
+    Router.ir("EVENTO_ENVIADO", { reemplazar: true });
+  },
+
+  detenerReloj() {
+    if (this.reloj) {
+      clearInterval(this.reloj);
+      this.reloj = null;
+    }
+  },
+};
+
+Pantallas.EVENTO_ENVIADO = {
+
+  sinBarra: true,
+  bloqueaRetroceso: true,
+
+  alSalir() {
+    Enviado.detenerReloj();
+  },
+
+  dibujar() {
+    const d = Enviado.datos || {};
+
+    return `
+      <div class="pantalla-enviado">
+
+        <div class="sello${d.pendiente ? " sello-espera" : ""}">
+          <svg viewBox="0 0 120 120" role="img"
+               aria-label="${
+                 d.pendiente
+                   ? "Reporte guardado, pendiente de envío"
+                   : "Reporte enviado"
+               }">
+            <circle class="sello-anillo" cx="60" cy="60" r="52" />
+            ${
+              d.pendiente
+                ? `<path class="sello-marca" d="M60 32 L60 62 L80 74" />`
+                : `<path class="sello-marca" d="M38 62 L54 78 L84 44" />`
+            }
+          </svg>
+        </div>
+
+        <h1 class="enviado-titulo">
+          ${d.pendiente ? "Guardado" : "Enviado"}
+        </h1>
+
+        <p class="enviado-id">${esc(d.id || "")}</p>
+
+        ${
+          d.complicacion
+            ? `<p class="enviado-detalle">
+                 ${esc(d.complicacion)} ·
+                 ${esc(SEVERITY_LABELS[d.gravedad] || "")}
+                 ${d.fotos ? " · " + d.fotos + " fotografía(s)" : ""}
+               </p>`
+            : ""
+        }
+
+        <div class="enviado-mensaje">
+          ${
+            d.pendiente
+              ? `<p>
+                   No había señal, así que el reporte quedó guardado
+                   en este teléfono. Se enviará solo en cuanto vuelva
+                   la conexión.
+                 </p>
+                 <p class="enviado-aviso">
+                   No cierre sesión hasta que se haya enviado.
+                 </p>`
+              : `<p>
+                   El reporte quedó registrado y cerrado.
+                   No puede editarse ni eliminarse: cualquier
+                   aclaración se agrega como addendum.
+                 </p>`
+          }
+        </div>
+
+        <p class="enviado-cuenta" data-cuenta>
+          Abriendo un reporte nuevo en ${Enviado.segundos}…
+        </p>
+
+        <div class="enviado-acciones">
+          <button class="boton" data-accion="otro-ahora">
+            ＋ Reportar otro evento
+          </button>
+
+          <button class="boton secundario" data-accion="ver-reportes">
+            📋 Ver mis reportes
+          </button>
+
+          <button class="boton secundario" data-accion="al-inicio">
+            Ir al inicio
+          </button>
+        </div>
+
+      </div>`;
+  },
+
+  montar() {
+    Enviado.detenerReloj();
+
+    const nuevo = () => {
+      Enviado.detenerReloj();
+      Formulario.reiniciar();
+      Router.historial = [];
+      Router.ir("EVENTO_NUEVO", { reemplazar: true });
+    };
+
+    const salir = (destino) => {
+      Enviado.detenerReloj();
+      Router.historial = [];
+      Router.ir(destino, { reemplazar: true });
+    };
+
+    $("[data-accion='otro-ahora']").addEventListener("click", nuevo);
+
+    $("[data-accion='ver-reportes']").addEventListener("click", () =>
+      salir("EVENTOS")
+    );
+
+    $("[data-accion='al-inicio']").addEventListener("click", () =>
+      salir("INICIO")
+    );
+
+    /* Cuenta regresiva hasta el reporte nuevo */
+    Enviado.reloj = setInterval(() => {
+      Enviado.segundos--;
+
+      const texto = $("[data-cuenta]");
+
+      if (!texto) {
+        Enviado.detenerReloj();
+        return;
+      }
+
+      if (Enviado.segundos <= 0) {
+        nuevo();
+        return;
+      }
+
+      texto.textContent =
+        "Abriendo un reporte nuevo en " + Enviado.segundos + "…";
+    }, 1000);
   },
 };
 

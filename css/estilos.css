@@ -736,6 +736,139 @@ textarea.campo {
 }
 
 /* ---------------------------------------------------------
+   CONFIRMACIÓN DE ENVÍO
+   --------------------------------------------------------- */
+
+.pantalla-enviado {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 32px 24px calc(32px + var(--safe-bottom));
+  max-width: 460px;
+  margin: 0 auto;
+}
+
+.sello {
+  width: 132px;
+  height: 132px;
+  margin-bottom: 22px;
+  color: var(--success);
+}
+
+.sello.sello-espera {
+  color: var(--warning);
+}
+
+.sello svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.sello-anillo {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 6;
+  opacity: 0.22;
+  transform-origin: center;
+  animation: sello-entra 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.4) both;
+}
+
+.sello-marca {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 120;
+  stroke-dashoffset: 120;
+  animation: sello-traza 0.5s 0.22s ease-out forwards;
+}
+
+@keyframes sello-entra {
+  from { transform: scale(0.4); opacity: 0; }
+  to   { transform: scale(1); opacity: 0.22; }
+}
+
+@keyframes sello-traza {
+  to { stroke-dashoffset: 0; }
+}
+
+.enviado-titulo {
+  font-size: 34px;
+  font-weight: 900;
+  color: var(--text);
+  margin: 0 0 6px;
+  letter-spacing: -0.5px;
+}
+
+.enviado-id {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--primary);
+  letter-spacing: 1px;
+  margin: 0 0 10px;
+}
+
+.enviado-detalle {
+  font-size: 14px;
+  color: var(--muted);
+  line-height: 1.5;
+  margin: 0 0 20px;
+}
+
+.enviado-mensaje {
+  background: var(--white);
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  padding: 16px;
+  margin-bottom: 18px;
+  width: 100%;
+}
+
+.enviado-mensaje p {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.6;
+  margin: 0;
+}
+
+.enviado-mensaje p + p {
+  margin-top: 10px;
+}
+
+.enviado-aviso {
+  color: var(--warning) !important;
+  font-weight: 800;
+}
+
+.enviado-cuenta {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 0 0 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.enviado-acciones {
+  width: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sello-anillo,
+  .sello-marca {
+    animation: none;
+    stroke-dashoffset: 0;
+    opacity: 0.22;
+    transform: none;
+  }
+
+  .sello-marca { opacity: 1; }
+}
+
+/* ---------------------------------------------------------
    FOTOGRAFÍAS
    --------------------------------------------------------- */
 

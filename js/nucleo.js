@@ -339,6 +339,35 @@ function crearIdEvento(eventos) {
   );
 }
 
+/*
+  Huella única de cada envío.
+
+  Es distinta del ID visible: sirve para que Google reconozca
+  un reporte que ya recibió. Si por señal intermitente el
+  mismo reporte se manda dos veces, se guarda una sola.
+*/
+function crearHuellaEnvio() {
+  if (window.crypto && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+
+  /* Respaldo para teléfonos y navegadores más viejos */
+  if (window.crypto && crypto.getRandomValues) {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+
+    return Array.from(bytes)
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  }
+
+  return (
+    Date.now().toString(36) +
+    "-" +
+    Math.random().toString(36).slice(2, 12) +
+    Math.random().toString(36).slice(2, 12)
+  );
+}
+
 function crearIdActividad() {
   return "ACT-" + new Date().getTime();
 }

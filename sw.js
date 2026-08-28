@@ -15,7 +15,7 @@
    guardada se renueve por completo.
    ========================================================= */
 
-const VERSION = "1.1.1";
+const VERSION = "1.2.0";
 const CACHE = "anestesia-segura-" + VERSION;
 
 const ARCHIVOS = [

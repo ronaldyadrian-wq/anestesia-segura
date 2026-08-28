@@ -71,13 +71,15 @@ var COLUMNAS_EVENTOS = [
   'Tipo_evento', 'Complicacion_primaria', 'Todas_complicaciones',
   'Gravedad', 'Severidad', 'Intervenciones', 'Outcome',
   'Preventabilidad', 'Narrativa', 'Fotografias',
-  'Reportado_por', 'Rol_reportante', 'Fecha_registro', 'DATOS_COMPLETOS'
+  'Reportado_por', 'Rol_reportante', 'Fecha_registro',
+  'DATOS_COMPLETOS', 'Huella_envio'
 ];
 
 var COLUMNAS_ACTIVIDAD = [
   'ID', 'Desde', 'Hasta', 'Dias', 'Programadas', 'Realizadas',
   'Suspendidas', 'Urgencias', 'Motivos_suspension',
-  'Registrado_por', 'Rol', 'Fecha_registro', 'DATOS_COMPLETOS'
+  'Registrado_por', 'Rol', 'Fecha_registro',
+  'DATOS_COMPLETOS', 'Huella_envio'
 ];
 
 var COLUMNAS_ADDENDA = [
@@ -761,7 +763,7 @@ function sincronizar(sesion) {
 function leerEventos() {
   var hoja = obtenerHoja(HOJA_EVENTOS, COLUMNAS_EVENTOS);
   var valores = hoja.getDataRange().getValues();
-  var columnaJSON = COLUMNAS_EVENTOS.indexOf('DATOS_COMPLETOS');
+  var columnaJSON = columnaDe(hoja, 'DATOS_COMPLETOS') - 1;
   var lista = [];
 
   for (var i = 1; i < valores.length; i++) {
@@ -792,7 +794,7 @@ function leerEventos() {
 function leerActividad() {
   var hoja = obtenerHoja(HOJA_ACTIVIDAD, COLUMNAS_ACTIVIDAD);
   var valores = hoja.getDataRange().getValues();
-  var columnaJSON = COLUMNAS_ACTIVIDAD.indexOf('DATOS_COMPLETOS');
+  var columnaJSON = columnaDe(hoja, 'DATOS_COMPLETOS') - 1;
   var lista = [];
 
   for (var i = 1; i < valores.length; i++) {
@@ -851,6 +853,27 @@ function guardarEvento(sesion, evento) {
   try {
     var hoja = obtenerHoja(HOJA_EVENTOS, COLUMNAS_EVENTOS);
 
+    /*
+      Si este reporte ya llegó antes (doble toque, reintento por
+      señal intermitente), se devuelve el que ya está guardado
+      en lugar de crear un duplicado.
+    */
+    var yaGuardado = filaConHuella(hoja, evento.uid);
+
+    if (yaGuardado > 0) {
+      var columnaJSON = columnaDe(hoja, 'DATOS_COMPLETOS');
+
+      try {
+        var existente = JSON.parse(
+          hoja.getRange(yaGuardado, columnaJSON).getValue()
+        );
+        existente.duplicadoEvitado = true;
+        return existente;
+      } catch (error) {
+        return evento;
+      }
+    }
+
     if (existeId(hoja, evento.id)) {
       evento.id = nuevoIdEvento(hoja);
     }
@@ -896,7 +919,8 @@ function guardarEvento(sesion, evento) {
       evento.createdBy,
       evento.createdByRole,
       evento.createdAt,
-      JSON.stringify(evento)
+      JSON.stringify(evento),
+      evento.uid || ''
     ]);
 
   } finally {
@@ -1002,6 +1026,23 @@ function guardarActividad(sesion, actividad) {
   try {
     var hoja = obtenerHoja(HOJA_ACTIVIDAD, COLUMNAS_ACTIVIDAD);
 
+    /* El mismo periodo no se guarda dos veces por un reintento */
+    var yaGuardado = filaConHuella(hoja, actividad.uid);
+
+    if (yaGuardado > 0) {
+      var columnaJSON = columnaDe(hoja, 'DATOS_COMPLETOS');
+
+      try {
+        var existente = JSON.parse(
+          hoja.getRange(yaGuardado, columnaJSON).getValue()
+        );
+        existente.duplicadoEvitado = true;
+        return existente;
+      } catch (error) {
+        return actividad;
+      }
+    }
+
     actividad.createdBy = sesion.nombre;
     actividad.createdByRole = sesion.rol;
     actividad.createdAt = actividad.createdAt || new Date().toISOString();
@@ -1023,7 +1064,8 @@ function guardarActividad(sesion, actividad) {
       actividad.createdBy,
       actividad.createdByRole,
       actividad.createdAt,
-      JSON.stringify(actividad)
+      JSON.stringify(actividad),
+      actividad.uid || ''
     ]);
 
   } finally {
@@ -1095,9 +1137,71 @@ function obtenerHoja(nombre, columnas) {
         .setFontWeight('bold')
         .setBackground('#E8F3F7');
     hoja.setFrozenRows(1);
+
+    return hoja;
+  }
+
+  /*
+    Si la hoja ya existía de una versión anterior, se le
+    agregan al final las columnas que le falten. Nunca se
+    reordena ni se borra nada de lo que ya está.
+  */
+  if (hoja.getLastColumn() > 0) {
+    var actuales = hoja
+      .getRange(1, 1, 1, hoja.getLastColumn())
+      .getValues()[0]
+      .map(function (valor) { return String(valor); });
+
+    var faltantes = columnas.filter(function (columna) {
+      return actuales.indexOf(columna) < 0;
+    });
+
+    if (faltantes.length > 0) {
+      hoja.getRange(1, actuales.length + 1, 1, faltantes.length)
+          .setValues([faltantes])
+          .setFontWeight('bold')
+          .setBackground('#E8F3F7');
+    }
   }
 
   return hoja;
+}
+
+/*
+  Posición real de una columna en la hoja, empezando en 1.
+  Se busca por nombre y no por posición fija, para que una
+  hoja de una versión anterior siga funcionando.
+*/
+function columnaDe(hoja, nombre) {
+  if (hoja.getLastColumn() === 0) return 0;
+
+  var encabezados = hoja
+    .getRange(1, 1, 1, hoja.getLastColumn())
+    .getValues()[0]
+    .map(function (valor) { return String(valor); });
+
+  return encabezados.indexOf(nombre) + 1;
+}
+
+/*
+  Busca un registro ya guardado por su huella de envío.
+  Devuelve el número de fila, o 0 si no está.
+*/
+function filaConHuella(hoja, huella) {
+  if (!huella) return 0;
+
+  var columna = columnaDe(hoja, 'Huella_envio');
+  var ultima = hoja.getLastRow();
+
+  if (columna === 0 || ultima < 2) return 0;
+
+  var valores = hoja.getRange(2, columna, ultima - 1, 1).getValues();
+
+  for (var i = 0; i < valores.length; i++) {
+    if (String(valores[i][0]) === String(huella)) return i + 2;
+  }
+
+  return 0;
 }
 
 
