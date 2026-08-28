@@ -312,6 +312,60 @@ Entre a **🔍 Incidencias del periodo**:
 
 ---
 
+## Respaldos
+
+### Activarlo (una sola vez)
+
+En la hoja de cálculo: menú **Anestesia Segura → Programar respaldo
+semanal**. Cada domingo de madrugada se guarda una copia completa en su
+carpeta *Respaldos*.
+
+Se conservan los **últimos 12 respaldos** (unos tres meses de historia).
+Los más viejos pasan solos a la papelera, donde todavía se pueden
+recuperar durante 30 días.
+
+También puede hacer uno cuando quiera: **Anestesia Segura → Hacer un
+respaldo ahora**.
+
+### Qué protege y qué no
+
+| Situación | ¿Lo cubre? |
+|---|---|
+| Alguien borra filas por error | ✅ Sí |
+| Alguien rompe una columna o fórmula | ✅ Sí |
+| Se borra la hoja completa | ✅ Sí |
+| Pierde el acceso a la cuenta de Google | ❌ **No** |
+
+El respaldo vive en la misma cuenta que la hoja. Si el problema es la
+cuenta, la copia se va con ella.
+
+### El respaldo que sí sale de Google
+
+Una vez al mes, entre a la aplicación → **📤 Exportar datos** →
+**Descargar CSV**, y guarde ese archivo fuera de Drive: en su
+computadora, en un disco externo o en el servidor del hospital.
+
+Es el único respaldo que sobrevive a un problema con la cuenta de
+Google. Toma menos de un minuto.
+
+### Sobre las fotografías
+
+Las fotografías **no se copian** en el respaldo: ya están en Drive y
+duplicarlas gastaría el doble de espacio. Lo que se conserva en la hoja
+es el enlace a cada una.
+
+Si borra la carpeta *Fotos* por error, las fotografías quedan en la
+papelera de Drive 30 días.
+
+### Cuánto espacio ocupan
+
+Desde junio de 2021 las hojas de cálculo **sí cuentan** contra los 15 GB
+de su cuenta. Por eso el sistema conserva solo 12 respaldos y borra los
+viejos. Una hoja con miles de reportes pesa pocos megas, así que los 12
+respaldos juntos no deberían pasar de unas decenas de MB.
+
+---
+
 ## Cómo publicar cambios más adelante
 
 Cuando quiera modificar algo (agregar una complicación, cambiar un texto):
@@ -340,7 +394,17 @@ Versión: Nueva versión → Implementar**. La URL no cambia.
 | Las aclaraciones (addenda) | Pestaña *Addenda* |
 | Los usuarios | Pestaña *Usuarios* |
 | Quién entró y cuándo | Pestaña *Registro de acceso* |
-| Las fotografías | Carpeta de Drive *Anestesia Segura — Fotografías* |
+| Las fotografías | Carpeta **Fotos**, junto a la hoja |
+| Los respaldos | Carpeta **Respaldos**, junto a la hoja |
+
+Las fotografías y los respaldos van a las carpetas que usted ya tenga
+creadas **junto a la hoja de cálculo**. El script las busca por nombre
+(*Fotos*, *fotos*, *Fotografías*… y *Respaldos*, *respaldos*,
+*Backups*…) y, si no encuentra ninguna, la crea.
+
+Para ver cuáles está usando: menú **Anestesia Segura → Ver carpetas**.
+Si usted las llamó de otra manera, agregue el nombre a las listas del
+inicio del script (`NOMBRES_CARPETA_FOTOS` y `NOMBRES_CARPETA_RESPALDOS`).
 
 En la pestaña *Usuarios*, las columnas `Huella` y `Sal` son las que hacen
 funcionar las contraseñas. **No las edite ni las borre**: si lo hace, esa

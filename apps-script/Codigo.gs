@@ -37,7 +37,31 @@ var HOJA_ACTIVIDAD = 'Actividad';
 var HOJA_ADDENDA   = 'Addenda';
 var HOJA_REGISTRO  = 'Registro de acceso';
 
-var CARPETA_FOTOS = 'Anestesia Segura — Fotografías';
+/* =========================================================
+   CARPETAS EN SU DRIVE
+   =========================================================
+
+   Todo se guarda JUNTO a esta hoja de cálculo, en las
+   carpetas que usted ya tenga creadas ahí.
+
+   Si la carpeta no existe, el script la crea con el primer
+   nombre de la lista. Si usted la llamó de otra forma,
+   agregue su nombre a la lista de abajo.
+
+   Para ver qué carpetas detectó, use el menú
+   «Anestesia Segura → Ver carpetas».
+   ========================================================= */
+
+var NOMBRES_CARPETA_FOTOS = [
+  'Fotos', 'fotos', 'Fotografías', 'Fotografias', 'FOTOS'
+];
+
+var NOMBRES_CARPETA_RESPALDOS = [
+  'Respaldos', 'respaldos', 'Respaldo', 'Backups', 'RESPALDOS'
+];
+
+/* Cuántos respaldos se conservan antes de borrar los más viejos */
+var RESPALDOS_A_CONSERVAR = 12;
 
 /* Duración de la sesión iniciada: 30 días */
 var DURACION_SESION_MS = 30 * 24 * 60 * 60 * 1000;
@@ -969,10 +993,46 @@ function nuevoIdEvento(hoja) {
    FOTOGRAFÍAS EN DRIVE
    ========================================================= */
 
+/*
+  La carpeta donde vive esta hoja de cálculo. Todo lo demás
+  se guarda ahí dentro, para que no queden archivos sueltos
+  por el Drive.
+*/
+function carpetaDelLibro() {
+  var id = SpreadsheetApp.getActiveSpreadsheet().getId();
+  var padres = DriveApp.getFileById(id).getParents();
+
+  return padres.hasNext() ? padres.next() : DriveApp.getRootFolder();
+}
+
+/*
+  Busca una subcarpeta por cualquiera de sus nombres posibles.
+  Si no encuentra ninguna, la crea con el primer nombre.
+*/
+function subcarpeta(nombresPosibles) {
+  var raiz = carpetaDelLibro();
+  var carpetas = raiz.getFolders();
+
+  while (carpetas.hasNext()) {
+    var carpeta = carpetas.next();
+    var nombre = carpeta.getName().trim();
+
+    for (var i = 0; i < nombresPosibles.length; i++) {
+      if (nombre.toLowerCase() === nombresPosibles[i].toLowerCase()) {
+        return carpeta;
+      }
+    }
+  }
+
+  return raiz.createFolder(nombresPosibles[0]);
+}
+
 function carpetaFotos() {
-  var carpetas = DriveApp.getFoldersByName(CARPETA_FOTOS);
-  if (carpetas.hasNext()) return carpetas.next();
-  return DriveApp.createFolder(CARPETA_FOTOS);
+  return subcarpeta(NOMBRES_CARPETA_FOTOS);
+}
+
+function carpetaRespaldos() {
+  return subcarpeta(NOMBRES_CARPETA_RESPALDOS);
 }
 
 function subirFotos(fotos, idEvento) {
@@ -1289,6 +1349,109 @@ function PRIMERA_VEZ() {
 
 
 /* =========================================================
+   RESPALDOS
+   =========================================================
+
+   Un respaldo es una COPIA COMPLETA de esta hoja, guardada
+   en su carpeta de respaldos con la fecha en el nombre.
+
+   Protege de: borrar filas por error, romper una columna,
+   que alguien deshaga algo sin darse cuenta.
+
+   NO protege de: perder el acceso a la cuenta de Google,
+   porque la copia vive en la misma cuenta. Para eso hay que
+   descargar el CSV de vez en cuando y guardarlo fuera.
+
+   Las fotografías NO se copian: ya están en Drive y
+   duplicarlas gastaría el doble de espacio.
+   ========================================================= */
+
+function crearRespaldo(origen) {
+  var libro = SpreadsheetApp.getActiveSpreadsheet();
+  var archivo = DriveApp.getFileById(libro.getId());
+  var carpeta = carpetaRespaldos();
+
+  var marca = Utilities.formatDate(
+    new Date(),
+    Session.getScriptTimeZone(),
+    'yyyy-MM-dd HHmm'
+  );
+
+  var nombre = 'Respaldo ' + marca;
+  var copia = archivo.makeCopy(nombre, carpeta);
+
+  copia.setDescription(
+    'Respaldo ' + (origen || 'manual') + ' de Anestesia Segura. ' +
+    'Eventos: ' + contarFilas(HOJA_EVENTOS) + '. ' +
+    'Actividad: ' + contarFilas(HOJA_ACTIVIDAD) + '.'
+  );
+
+  var borrados = rotarRespaldos(carpeta);
+
+  anotar(
+    '(sistema)', 'ADMIN', 'Respaldo ' + (origen || 'manual'), nombre
+  );
+
+  return {
+    nombre: nombre,
+    url: copia.getUrl(),
+    carpeta: carpeta.getName(),
+    borrados: borrados,
+    eventos: contarFilas(HOJA_EVENTOS),
+    actividad: contarFilas(HOJA_ACTIVIDAD)
+  };
+}
+
+function contarFilas(nombreHoja) {
+  var hoja = SpreadsheetApp.getActiveSpreadsheet()
+    .getSheetByName(nombreHoja);
+
+  if (!hoja) return 0;
+
+  return Math.max(0, hoja.getLastRow() - 1);
+}
+
+/*
+  Deja solo los respaldos más recientes. Los viejos van a la
+  papelera (donde se pueden recuperar durante 30 días), no se
+  destruyen de golpe.
+*/
+function rotarRespaldos(carpeta) {
+  var lista = [];
+  var archivos = carpeta.getFiles();
+
+  while (archivos.hasNext()) {
+    var archivo = archivos.next();
+
+    if (archivo.getName().indexOf('Respaldo ') === 0) {
+      lista.push({ archivo: archivo, fecha: archivo.getDateCreated() });
+    }
+  }
+
+  if (lista.length <= RESPALDOS_A_CONSERVAR) return 0;
+
+  lista.sort(function (a, b) { return b.fecha - a.fecha; });
+
+  var sobrantes = lista.slice(RESPALDOS_A_CONSERVAR);
+
+  sobrantes.forEach(function (item) {
+    item.archivo.setTrashed(true);
+  });
+
+  return sobrantes.length;
+}
+
+/* La que ejecuta el temporizador semanal */
+function respaldoAutomatico() {
+  try {
+    crearRespaldo('automático');
+  } catch (error) {
+    anotar('(sistema)', 'ADMIN', 'Respaldo fallido', String(error));
+  }
+}
+
+
+/* =========================================================
    MENÚ DENTRO DE LA HOJA
    ========================================================= */
 
@@ -1296,9 +1459,143 @@ function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu('Anestesia Segura')
     .addItem('Preparar por primera vez', 'PRIMERA_VEZ')
+    .addSeparator()
     .addItem('Restablecer una contraseña', 'RESTABLECER_DESDE_HOJA')
     .addItem('Ver usuarios', 'VER_USUARIOS')
+    .addSeparator()
+    .addItem('Hacer un respaldo ahora', 'RESPALDAR_AHORA')
+    .addItem('Programar respaldo semanal', 'ACTIVAR_RESPALDO_SEMANAL')
+    .addItem('Quitar el respaldo automático', 'QUITAR_RESPALDO_AUTOMATICO')
+    .addSeparator()
+    .addItem('Ver carpetas', 'VER_CARPETAS')
     .addToUi();
+}
+
+
+/* =========================================================
+   OPCIONES DEL MENÚ — RESPALDOS
+   ========================================================= */
+
+function RESPALDAR_AHORA() {
+  var interfaz = SpreadsheetApp.getUi();
+
+  try {
+    var resultado = crearRespaldo('manual');
+
+    interfaz.alert(
+      '✓ Respaldo hecho\n\n' +
+      resultado.nombre + '\n' +
+      'Carpeta: ' + resultado.carpeta + '\n\n' +
+      'Contiene ' + resultado.eventos + ' evento(s) y ' +
+      resultado.actividad + ' periodo(s) de actividad.' +
+      (resultado.borrados > 0
+        ? '\n\nSe enviaron a la papelera ' + resultado.borrados +
+          ' respaldo(s) antiguo(s) para no llenar el Drive. ' +
+          'Siguen ahí 30 días por si acaso.'
+        : '')
+    );
+
+  } catch (error) {
+    interfaz.alert('No se pudo respaldar\n\n' + String(error));
+  }
+}
+
+function ACTIVAR_RESPALDO_SEMANAL() {
+  var interfaz = SpreadsheetApp.getUi();
+
+  /* Se quitan los temporizadores anteriores para no duplicar */
+  var existentes = 0;
+
+  ScriptApp.getProjectTriggers().forEach(function (temporizador) {
+    if (temporizador.getHandlerFunction() === 'respaldoAutomatico') {
+      ScriptApp.deleteTrigger(temporizador);
+      existentes++;
+    }
+  });
+
+  ScriptApp.newTrigger('respaldoAutomatico')
+    .timeBased()
+    .onWeekDay(ScriptApp.WeekDay.SUNDAY)
+    .atHour(3)
+    .create();
+
+  interfaz.alert(
+    '✓ Respaldo automático activado\n\n' +
+    'Cada domingo de madrugada se guardará una copia completa ' +
+    'en la carpeta de respaldos.\n\n' +
+    'Se conservan los últimos ' + RESPALDOS_A_CONSERVAR +
+    ' respaldos (unos tres meses de historia). Los más viejos ' +
+    'pasan a la papelera solos.' +
+    (existentes > 0
+      ? '\n\nSe reemplazó la programación anterior.'
+      : '')
+  );
+}
+
+function QUITAR_RESPALDO_AUTOMATICO() {
+  var quitados = 0;
+
+  ScriptApp.getProjectTriggers().forEach(function (temporizador) {
+    if (temporizador.getHandlerFunction() === 'respaldoAutomatico') {
+      ScriptApp.deleteTrigger(temporizador);
+      quitados++;
+    }
+  });
+
+  SpreadsheetApp.getUi().alert(
+    quitados > 0
+      ? 'Respaldo automático desactivado.\n\n' +
+        'Los respaldos que ya existen no se tocan. Puede seguir ' +
+        'haciéndolos a mano cuando quiera.'
+      : 'No había ningún respaldo automático programado.'
+  );
+}
+
+
+/* =========================================================
+   OPCIÓN DEL MENÚ — VER CARPETAS
+   =========================================================
+   Sirve para confirmar que el script está usando las carpetas
+   que usted ya tenía, y no unas nuevas.
+   ========================================================= */
+
+function VER_CARPETAS() {
+  var interfaz = SpreadsheetApp.getUi();
+
+  try {
+    var raiz = carpetaDelLibro();
+    var fotos = carpetaFotos();
+    var respaldos = carpetaRespaldos();
+
+    /* Cuántos archivos hay en cada una */
+    var contar = function (carpeta) {
+      var n = 0;
+      var archivos = carpeta.getFiles();
+      while (archivos.hasNext() && n < 10000) { archivos.next(); n++; }
+      return n;
+    };
+
+    var automatico = ScriptApp.getProjectTriggers().filter(
+      function (t) { return t.getHandlerFunction() === 'respaldoAutomatico'; }
+    ).length > 0;
+
+    interfaz.alert(
+      'Carpetas en uso\n\n' +
+      'Esta hoja está en:\n   ' + raiz.getName() + '\n\n' +
+      'Fotografías →  ' + fotos.getName() +
+      '   (' + contar(fotos) + ' archivo(s))\n\n' +
+      'Respaldos →  ' + respaldos.getName() +
+      '   (' + contar(respaldos) + ' archivo(s))\n\n' +
+      'Respaldo automático: ' +
+      (automatico ? 'activado, cada domingo' : 'desactivado') + '\n\n' +
+      'Si alguna carpeta no es la que usted quería, cambie los ' +
+      'nombres al inicio del script (NOMBRES_CARPETA_FOTOS y ' +
+      'NOMBRES_CARPETA_RESPALDOS).'
+    );
+
+  } catch (error) {
+    interfaz.alert('No se pudieron leer las carpetas\n\n' + String(error));
+  }
 }
 
 /*
