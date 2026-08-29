@@ -25,7 +25,7 @@ const CONFIG = {
      guarda todo únicamente en el teléfono (modo prueba).
      ------------------------------------------------------- */
 
-  API_URL: "https://script.google.com/macros/s/AKfycbxa2Wf47nIZMMSa2DEcjKOnHA1wJg1DCfkpTmsyJP4FhtpbnKWKSuvcbN2CC1QSYRSy/exec",
+  API_URL: "https://script.google.com/macros/s/AKfycbwWhFSNCAlU41-a4Fx7qeVcGF3Yy0XZfLKLiOIrk1I_brF8NYB_eisSkFx6am3MgdTi/exec",
 
 
   /* -------------------------------------------------------
@@ -76,6 +76,6 @@ const CONFIG = {
      teléfonos descarguen la versión nueva.
      ------------------------------------------------------- */
 
-  VERSION: "1.4.0",
+  VERSION: "1.5.0",
 
 };
