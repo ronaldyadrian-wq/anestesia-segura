@@ -7,6 +7,20 @@ const ListaEventos = {
   eventoAbierto: null,
 };
 
+/*
+  Las fotografías ya traídas de Google se recuerdan mientras dure
+  la pantalla, para no volver a pedirlas y esperar de nuevo.
+*/
+const FotosAbiertas = {
+  miniaturas: [],
+  completas: {},
+
+  limpiar() {
+    this.miniaturas = [];
+    this.completas = {};
+  },
+};
+
 /* =========================================================
    LISTA DE EVENTOS
    ========================================================= */
@@ -161,6 +175,11 @@ Pantallas.EVENTOS = {
 Pantallas.EVENTO_DETALLE = {
 
   titulo: "Detalle del reporte",
+
+  alEntrar() {
+    /* Fotos de otro reporte: se descartan */
+    FotosAbiertas.limpiar();
+  },
 
   dibujar() {
     const evento = Estado.eventos.find(
@@ -347,19 +366,19 @@ Pantallas.EVENTO_DETALLE = {
       </div>`;
   },
 
+  /*
+    Las fotografías viven privadas en Drive. Google las entrega
+    solo a quien tiene sesión válida y permiso sobre el reporte,
+    así que se piden al abrir el detalle y se muestran aquí
+    mismo, sin salir de la aplicación.
+  */
   dibujarFotos(evento) {
     const fotos = evento.photos || [];
     if (fotos.length === 0) return "";
 
-    /*
-      Las fotografías guardadas en Drive son privadas: no se
-      pueden mostrar aquí como imagen. Se ofrece el enlace,
-      que solo abrirá quien tenga permiso en la carpeta.
-      Las que todavía no se han enviado sí se ven.
-    */
-
-    const enDrive = fotos.filter((foto) => foto.url);
+    /* Las que aún no se han enviado ya están en el teléfono */
     const locales = fotos.filter((foto) => !foto.url && foto.datos);
+    const enDrive = fotos.filter((foto) => foto.url);
 
     return `
       <div class="tarjeta">
@@ -377,41 +396,158 @@ Pantallas.EVENTO_DETALLE = {
                      </div>`
                    )
                    .join("")}
-               </div>`
+               </div>
+               <p class="ayuda">
+                 ${locales.length} sin enviar todavía.
+               </p>`
             : ""
         }
 
-        ${enDrive
-          .map(
-            (foto, indice) => `
-            <a class="fila-lista" href="${esc(foto.url)}"
-               target="_blank" rel="noopener noreferrer">
-              <div>
-                <div class="lista-nombre">
-                  🖼️ Fotografía ${indice + 1}
-                </div>
-                <div class="lista-detalle">
-                  Guardada en Drive · toque para abrirla
-                </div>
-              </div>
-              <span class="marca">›</span>
-            </a>`
-          )
-          .join("")}
-
         ${
           enDrive.length
-            ? `<p class="ayuda">
-                 Las fotografías se guardan en una carpeta privada
-                 de Drive. Solo las abre quien tenga permiso
-                 sobre esa carpeta.
-               </p>`
+            ? `<div data-galeria-drive>
+                 <p class="ayuda" style="margin-top:0">
+                   Cargando ${enDrive.length} fotografía(s)…
+                 </p>
+               </div>`
             : ""
         }
       </div>`;
   },
 
+  /* -------------------------------------------------------
+     TRAER LAS MINIATURAS
+     ------------------------------------------------------- */
+
+  async cargarFotos(evento) {
+    const caja = $("[data-galeria-drive]");
+    if (!caja) return;
+
+    if (!API.configurada()) {
+      caja.innerHTML = `<p class="ayuda" style="margin-top:0">
+        Sin conexión a Google no se pueden mostrar las fotografías.
+      </p>`;
+      return;
+    }
+
+    try {
+      const datos = await API.verMiniaturas(evento.id);
+      const fotos = datos.fotos || [];
+
+      if (fotos.length === 0) {
+        caja.innerHTML = `<p class="vacio">
+          No se pudieron leer las fotografías.
+        </p>`;
+        return;
+      }
+
+      FotosAbiertas.miniaturas = fotos;
+
+      caja.innerHTML = `
+        <div class="galeria">
+          ${fotos
+            .map(
+              (foto, indice) =>
+                foto.datos
+                  ? `<button class="foto-miniatura"
+                             data-abrir-foto="${esc(foto.id)}"
+                             aria-label="Abrir fotografía ${indice + 1}">
+                       <img src="${esc(foto.datos)}"
+                            alt="Fotografía ${indice + 1}" />
+                     </button>`
+                  : `<div class="foto-miniatura foto-rota"
+                          title="${esc(foto.error || "No disponible")}">
+                       ⚠️
+                     </div>`
+            )
+            .join("")}
+        </div>
+        <p class="ayuda">
+          Toque una fotografía para verla en grande.
+          Se guardan en privado en Drive: solo las ve quien puede
+          ver este reporte.
+        </p>`;
+
+      $$("[data-abrir-foto]").forEach((boton) => {
+        boton.addEventListener("click", () =>
+          this.abrirFoto(evento.id, boton.dataset.abrirFoto)
+        );
+      });
+
+    } catch (error) {
+      caja.innerHTML = `<p class="ayuda" style="margin-top:0">
+        ${esc(explicarError(error))}
+      </p>`;
+    }
+  },
+
+  /* -------------------------------------------------------
+     VISOR A PANTALLA COMPLETA
+     ------------------------------------------------------- */
+
+  async abrirFoto(idEvento, idFoto) {
+    const guardada = FotosAbiertas.completas[idFoto];
+
+    const visor = document.createElement("div");
+    visor.className = "visor-foto";
+    visor.innerHTML = `
+      <button class="visor-cerrar" aria-label="Cerrar">✕</button>
+      <div class="visor-contenido">
+        ${
+          guardada
+            ? `<img src="${esc(guardada)}" alt="Fotografía" />`
+            : `<p class="visor-cargando">Cargando fotografía…</p>`
+        }
+      </div>`;
+
+    document.body.appendChild(visor);
+
+    const cerrar = () => visor.remove();
+
+    $(".visor-cerrar", visor).addEventListener("click", cerrar);
+
+    visor.addEventListener("click", (evento) => {
+      if (evento.target === visor) cerrar();
+    });
+
+    document.addEventListener("keydown", function alPulsar(evento) {
+      if (evento.key === "Escape") {
+        cerrar();
+        document.removeEventListener("keydown", alPulsar);
+      }
+    });
+
+    if (guardada) return;
+
+    try {
+      const foto = await API.verFoto(idEvento, idFoto);
+
+      FotosAbiertas.completas[idFoto] = foto.datos;
+
+      /* Puede que ya lo hayan cerrado mientras cargaba */
+      if (!document.body.contains(visor)) return;
+
+      $(".visor-contenido", visor).innerHTML = `
+        <img src="${esc(foto.datos)}" alt="${esc(foto.nombre || "")}" />`;
+
+    } catch (error) {
+      if (!document.body.contains(visor)) return;
+
+      $(".visor-contenido", visor).innerHTML = `
+        <p class="visor-cargando">${esc(explicarError(error))}</p>`;
+    }
+  },
+
   montar() {
+    const evento = Estado.eventos.find(
+      (item) => item.id === ListaEventos.eventoAbierto
+    );
+
+    /* Las fotografías se piden a Google después de dibujar */
+    if (evento && (evento.photos || []).some((foto) => foto.url)) {
+      this.cargarFotos(evento);
+    }
+
     const boton = $("[data-accion='addendum']");
     if (!boton) return;
 

@@ -950,6 +950,78 @@ textarea.campo {
   display: block;
 }
 
+/* Miniatura pulsable de la galería */
+button.foto-miniatura {
+  padding: 0;
+  cursor: pointer;
+  background: var(--surface-alt, #EDF1F4);
+}
+
+.foto-rota {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  background: #EDF1F4;
+  color: var(--muted);
+}
+
+/* ---------------------------------------------------------
+   VISOR DE FOTOGRAFÍA A PANTALLA COMPLETA
+   --------------------------------------------------------- */
+
+.visor-foto {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  background: rgba(8, 20, 28, 0.94);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(20px + var(--safe-top)) 16px
+           calc(20px + var(--safe-bottom));
+  animation: aparecer 0.15s ease;
+}
+
+.visor-contenido {
+  max-width: 100%;
+  max-height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.visor-contenido img {
+  max-width: 100%;
+  max-height: 88vh;
+  object-fit: contain;
+  border-radius: 8px;
+  display: block;
+}
+
+.visor-cargando {
+  color: #D9EDF3;
+  font-size: 15px;
+  text-align: center;
+  line-height: 1.6;
+  max-width: 30ch;
+}
+
+.visor-cerrar {
+  position: absolute;
+  top: calc(14px + var(--safe-top));
+  right: 14px;
+  width: 44px;
+  height: 44px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
 .foto-quitar {
   position: absolute;
   top: 4px;

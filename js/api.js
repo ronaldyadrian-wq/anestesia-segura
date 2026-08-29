@@ -130,6 +130,22 @@ const API = {
   },
 
   /* -------------------------------------------------------
+     FOTOGRAFÍAS
+     -------------------------------------------------------
+     Google entrega la imagen solo si la sesión es válida y la
+     persona puede ver ese reporte. Las fotos nunca se hacen
+     públicas en Drive.
+     ------------------------------------------------------- */
+
+  verMiniaturas(idEvento) {
+    return this.llamar("verMiniaturas", { idEvento }, { espera: 45000 });
+  },
+
+  verFoto(idEvento, idFoto) {
+    return this.llamar("verFoto", { idEvento, idFoto }, { espera: 60000 });
+  },
+
+  /* -------------------------------------------------------
      USUARIOS
      ------------------------------------------------------- */
 
@@ -206,6 +222,12 @@ function explicarError(error) {
 
     SIN_PERMISO:
       "Su rol no tiene permiso para realizar esta acción.",
+
+    EVENTO_NO_ENCONTRADO:
+      "Ese reporte ya no está en la hoja de cálculo.",
+
+    FOTO_NO_PERTENECE_AL_REPORTE:
+      "Esa fotografía no corresponde a este reporte.",
 
     SESION_INVALIDA:
       "Su sesión expiró. Vuelva a ingresar con su correo y contraseña.",

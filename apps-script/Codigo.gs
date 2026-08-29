@@ -161,6 +161,15 @@ function doPost(e) {
           agregarAddendum(sesion, datos.idEvento, datos.texto)
         );
 
+      case 'verMiniaturas':
+        return responder(true, verMiniaturas(sesion, datos.idEvento));
+
+      case 'verFoto':
+        return responder(
+          true,
+          verFoto(sesion, datos.idEvento, datos.idFoto)
+        );
+
       case 'listarUsuarios':
         exigirGestion(sesion);
         return responder(true, listarUsuarios());
@@ -1074,6 +1083,136 @@ function subirFotos(fotos, idEvento) {
   }
 
   return resultado;
+}
+
+
+/* =========================================================
+   VER FOTOGRAFÍAS DESDE LA APLICACIÓN
+   =========================================================
+
+   Las fotografías siguen siendo PRIVADAS en Drive: nunca se
+   comparten ni se hacen públicas. Este script hace de portero:
+   solo entrega una fotografía a quien tiene sesión válida Y
+   permiso para ver ese reporte.
+
+   REGLA DE SEGURIDAD QUE NO SE DEBE TOCAR
+   ---------------------------------------
+   Nunca se entrega un archivo por su identificador a secas.
+   Primero se comprueba que ese identificador esté entre las
+   fotografías del reporte pedido, y que quien pide pueda ver
+   ese reporte. Sin eso, cualquiera con sesión podría leer
+   cualquier archivo del Drive del dueño de la hoja.
+   ========================================================= */
+
+/*
+  Devuelve el evento solo si esta persona puede verlo.
+  Jefatura ve todos; el resto, únicamente los suyos.
+*/
+function eventoVisiblePara(sesion, idEvento) {
+  if (!idEvento) throw new Error('EVENTO_INVALIDO');
+
+  var eventos = leerEventos();
+  var encontrado = null;
+
+  for (var i = 0; i < eventos.length; i++) {
+    if (eventos[i].id === String(idEvento)) {
+      encontrado = eventos[i];
+      break;
+    }
+  }
+
+  if (!encontrado) throw new Error('EVENTO_NO_ENCONTRADO');
+
+  if (!esGestion(sesion.rol) && encontrado.createdBy !== sesion.nombre) {
+    throw new Error('SIN_PERMISO');
+  }
+
+  return encontrado;
+}
+
+/* Saca el identificador de Drive de una fotografía guardada */
+function idDeFoto(foto) {
+  if (!foto) return '';
+  if (foto.id) return String(foto.id);
+
+  /* Compatibilidad: fotos viejas que solo guardaron el enlace */
+  var enlace = String(foto.url || '');
+  var trozo = enlace.match(/[-\w]{25,}/);
+
+  return trozo ? trozo[0] : '';
+}
+
+/*
+  Miniaturas de todas las fotografías de un reporte, en una
+  sola llamada. Pesan poco y sirven para la galería.
+*/
+function verMiniaturas(sesion, idEvento) {
+  var evento = eventoVisiblePara(sesion, idEvento);
+  var fotos = evento.photos || [];
+  var resultado = [];
+
+  for (var i = 0; i < fotos.length; i++) {
+    var id = idDeFoto(fotos[i]);
+    if (!id) continue;
+
+    var item = { id: id, numero: i + 1 };
+
+    try {
+      var archivo = DriveApp.getFileById(id);
+      var miniatura = archivo.getThumbnail();
+
+      if (miniatura) {
+        item.datos =
+          'data:' + miniatura.getContentType() + ';base64,' +
+          Utilities.base64Encode(miniatura.getBytes());
+      }
+
+      item.nombre = archivo.getName();
+      item.pesoKB = Math.round(archivo.getSize() / 1024);
+
+    } catch (error) {
+      item.error = 'No se pudo leer la fotografía';
+    }
+
+    resultado.push(item);
+  }
+
+  return { fotos: resultado };
+}
+
+/*
+  Una fotografía completa. Se pide solo cuando alguien la abre,
+  porque pesa bastante más que la miniatura.
+*/
+function verFoto(sesion, idEvento, idFoto) {
+  var evento = eventoVisiblePara(sesion, idEvento);
+  var fotos = evento.photos || [];
+
+  /* El identificador pedido TIENE que ser de este reporte */
+  var permitida = false;
+
+  for (var i = 0; i < fotos.length; i++) {
+    if (idDeFoto(fotos[i]) === String(idFoto)) {
+      permitida = true;
+      break;
+    }
+  }
+
+  if (!permitida) throw new Error('FOTO_NO_PERTENECE_AL_REPORTE');
+
+  var archivo = DriveApp.getFileById(String(idFoto));
+  var blob = archivo.getBlob();
+
+  anotar(sesion.nombre, sesion.rol, 'Ver fotografía', idEvento);
+
+  return {
+    id: String(idFoto),
+    nombre: archivo.getName(),
+    pesoKB: Math.round(archivo.getSize() / 1024),
+    datos:
+      'data:' + blob.getContentType() + ';base64,' +
+      Utilities.base64Encode(blob.getBytes())
+  };
 }
 
 
