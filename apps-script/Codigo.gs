@@ -202,12 +202,22 @@ function doPost(e) {
   }
 }
 
-/* Permite comprobar desde el navegador que el script vive */
+/*
+  Permite comprobar desde el navegador que el script vive Y qué
+  versión está publicada. Sin esto no hay forma de saber desde
+  fuera si una actualización quedó implementada o se guardó pero
+  no se implementó, que es el error más fácil de cometer.
+
+  Al cambiar este archivo, suba también VERSION_SCRIPT.
+*/
+var VERSION_SCRIPT = '1.6.1';
+
 function doGet() {
   return ContentService
     .createTextOutput(JSON.stringify({
       ok: true,
       mensaje: 'Anestesia Segura — servidor activo',
+      version: VERSION_SCRIPT,
       hora: new Date().toISOString()
     }))
     .setMimeType(ContentService.MimeType.JSON);
