@@ -235,9 +235,8 @@ Pantallas.EVENTO_DETALLE = {
           ${resumen("ASA", evento.asa)}
           ${resumen(
             "Comorbilidades",
-            (evento.comorbidities || []).join(", ") || "Ninguna"
+            comorbilidadesConAlergias(evento).join(" · ") || "Ninguna"
           )}
-          ${evento.allergies ? resumen("Alergias", evento.allergies) : ""}
         </div>
 
         <div class="tarjeta">

@@ -19,7 +19,7 @@
    guardada se renueve por completo.
    ========================================================= */
 
-const VERSION = "1.6.0";
+const VERSION = "1.6.1";
 const CACHE = "anestesia-segura-" + VERSION;
 
 const ARCHIVOS = [

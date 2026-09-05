@@ -224,6 +224,22 @@ textarea.campo {
   line-height: 1.5;
 }
 
+/*
+  Campo que pertenece a la opción marcada justo arriba.
+  El borde y la sangría lo dicen sin necesidad de explicarlo.
+*/
+.subcampo {
+  margin: 12px 0 4px;
+  padding: 12px 14px;
+  border-left: 3px solid var(--primary);
+  background: var(--primary-light);
+  border-radius: 0 12px 12px 0;
+}
+
+.subcampo .ayuda {
+  margin-bottom: 0;
+}
+
 .fila {
   display: flex;
   gap: 10px;

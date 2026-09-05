@@ -96,7 +96,7 @@ var COLUMNAS_EVENTOS = [
   'Gravedad', 'Severidad', 'Intervenciones', 'Outcome',
   'Preventabilidad', 'Narrativa', 'Fotografias',
   'Reportado_por', 'Rol_reportante', 'Fecha_registro',
-  'DATOS_COMPLETOS', 'Huella_envio', 'Alergias'
+  'DATOS_COMPLETOS', 'Huella_envio'
 ];
 
 var COLUMNAS_ACTIVIDAD = [
@@ -933,7 +933,7 @@ function guardarEvento(sesion, evento) {
       evento.weight,
       evento.height || '',
       evento.asa,
-      (evento.comorbidities || []).join(' | '),
+      comorbilidadesConAlergias(evento),
       evento.location,
       evento.specialty,
       evento.procedure,
@@ -958,8 +958,7 @@ function guardarEvento(sesion, evento) {
       evento.createdByRole,
       evento.createdAt,
       JSON.stringify(evento),
-      evento.uid || '',
-      evento.allergies || ''
+      evento.uid || ''
     ]);
 
   } finally {
@@ -969,6 +968,28 @@ function guardarEvento(sesion, evento) {
   anotar(sesion.nombre, sesion.rol, 'Registrar evento', evento.id);
 
   return evento;
+}
+
+/*
+  Arma la columna «Comorbilidades» con el detalle de las alergias
+  dentro, para poder leerlo todo de un vistazo en la hoja:
+
+    Respiratoria | Alergias: penicilina, látex
+
+  Tiene que decir exactamente lo mismo que la aplicación
+  (ver comorbilidadesConAlergias en js/nucleo.js).
+*/
+var COMORBILIDAD_ALERGIAS = 'Alergias';
+
+function comorbilidadesConAlergias(evento) {
+  var lista = evento.comorbidities || [];
+  var alergias = String(evento.allergies || '').trim();
+
+  return lista.map(function (item) {
+    return item === COMORBILIDAD_ALERGIAS && alergias
+      ? item + ': ' + alergias
+      : item;
+  }).join(' | ');
 }
 
 function existeId(hoja, id) {

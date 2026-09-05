@@ -211,28 +211,29 @@ Pantallas.EVENTO_NUEVO = {
 
           <label class="etiqueta">Comorbilidades</label>
           ${dibujarChips(COMORBIDITIES, d.comorbidities, "comorbidities")}
-          <p class="ayuda">Puede seleccionar varias o ninguna.</p>
 
-          <div id="bloque-alergias"
-               class="${
-                 d.comorbidities.includes(COMORBILIDAD_ALERGIAS)
-                   ? ""
-                   : "oculto"
-               }">
-            <label class="etiqueta" for="f-alergias">
+          <div id="bloque-alergias" class="subcampo${
+            d.comorbidities.includes(COMORBILIDAD_ALERGIAS)
+              ? ""
+              : " oculto"
+          }">
+            <label class="etiqueta" style="margin-top:0"
+                   for="f-alergias">
               ¿A qué es alérgico?
             </label>
             <textarea id="f-alergias" class="campo"
                       data-campo="allergies"
-                      style="min-height:80px"
+                      style="min-height:76px"
                       placeholder="Ejemplo: penicilina, látex, AINES">${esc(
                         d.allergies
                       )}</textarea>
             <p class="ayuda">
-              Anote los alérgenos conocidos. No incluya datos que
-              permitan identificar al paciente.
+              Se guarda junto a las comorbilidades. No incluya datos
+              que permitan identificar al paciente.
             </p>
           </div>
+
+          <p class="ayuda">Puede seleccionar varias o ninguna.</p>
 
         </div>`;
     }
@@ -493,13 +494,8 @@ Pantallas.EVENTO_NUEVO = {
         ${resumen("ASA", d.asa)}
         ${resumen(
           "Comorbilidades",
-          d.comorbidities.length ? d.comorbidities.join(", ") : "Ninguna"
+          comorbilidadesConAlergias(d).join(" · ") || "Ninguna"
         )}
-        ${
-          d.allergies.trim()
-            ? resumen("Alergias", d.allergies.trim())
-            : ""
-        }
       </div>
 
       <div class="tarjeta">

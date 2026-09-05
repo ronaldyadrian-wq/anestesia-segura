@@ -185,6 +185,26 @@ function aviso(texto, tipo) {
   Por eso ya no existen limpiarIniciales() ni inicialesValidas().
 */
 
+/*
+  Lista de comorbilidades con el detalle de las alergias metido
+  dentro, para leerlo todo de un vistazo:
+
+    Respiratoria | Alergias: penicilina, látex
+
+  Se usa igual en la aplicación, en la hoja de cálculo y en el CSV,
+  para que digan exactamente lo mismo.
+*/
+function comorbilidadesConAlergias(evento) {
+  const lista = evento.comorbidities || [];
+  const alergias = String(evento.allergies || "").trim();
+
+  return lista.map((item) =>
+    item === COMORBILIDAD_ALERGIAS && alergias
+      ? item + ": " + alergias
+      : item
+  );
+}
+
 function numeroValido(valor) {
   if (valor === undefined || valor === null || valor === "") return false;
   return !isNaN(Number(valor));
@@ -432,8 +452,7 @@ function armarCSV(encabezados, filas) {
 function crearCSVEventos(eventos) {
   const encabezados = [
     "ID", "Fecha", "Edad", "Unidad_edad", "Sexo",
-    "Peso_kg", "Talla_cm", "ASA", "Comorbilidades", "Alergias",
-    "Ubicacion",
+    "Peso_kg", "Talla_cm", "ASA", "Comorbilidades", "Ubicacion",
     "Especialidad", "Procedimiento", "Urgencia", "Tecnica", "Fase",
     "Tipo_evento", "Complicacion_primaria", "Todas_complicaciones",
     "Gravedad", "Severidad", "Intervenciones", "Outcome",
@@ -450,8 +469,7 @@ function crearCSVEventos(eventos) {
     evento.weight,
     evento.height || "",
     evento.asa,
-    (evento.comorbidities || []).join(" | "),
-    evento.allergies || "",
+    comorbilidadesConAlergias(evento).join(" | "),
     evento.location,
     evento.specialty,
     evento.procedure,
