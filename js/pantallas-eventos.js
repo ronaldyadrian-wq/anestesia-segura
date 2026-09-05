@@ -120,10 +120,10 @@ Pantallas.EVENTOS = {
             ${esc(evento.specialty)}
           </div>
           <div class="lista-detalle">
-            ${esc(evento.patientInitials)} ·
             ${esc(evento.age)} ${esc(
               String(evento.ageUnit || "").toLowerCase()
             )} ·
+            ${esc(SEX_LABELS[evento.sex] || evento.sex || "")} ·
             ASA ${esc(evento.asa)}
           </div>
           <div style="margin-top:7px">
@@ -225,7 +225,6 @@ Pantallas.EVENTO_DETALLE = {
 
         <div class="tarjeta">
           <h2 class="titulo-seccion">Paciente</h2>
-          ${resumen("Iniciales", evento.patientInitials)}
           ${resumen("Sexo", SEX_LABELS[evento.sex] || evento.sex)}
           ${resumen(
             "Edad",
@@ -238,6 +237,7 @@ Pantallas.EVENTO_DETALLE = {
             "Comorbilidades",
             (evento.comorbidities || []).join(", ") || "Ninguna"
           )}
+          ${evento.allergies ? resumen("Alergias", evento.allergies) : ""}
         </div>
 
         <div class="tarjeta">

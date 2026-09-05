@@ -442,6 +442,10 @@ const LOCATIONS = [
    COMORBILIDADES
    --------------------------------------------------------- */
 
+/*
+  «Alergias» abre un campo de texto para anotar cuáles.
+  El nombre debe coincidir exactamente con COMORBILIDAD_ALERGIAS.
+*/
 const COMORBIDITIES = [
   "Cardiovascular",
   "Respiratoria",
@@ -453,8 +457,11 @@ const COMORBIDITIES = [
   "Genética",
   "Vía aérea difícil conocida",
   "Prematuridad",
+  "Alergias",
   "Otra",
 ];
+
+const COMORBILIDAD_ALERGIAS = "Alergias";
 
 /* ---------------------------------------------------------
    INTERVENCIONES

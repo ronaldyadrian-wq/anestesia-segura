@@ -179,15 +179,11 @@ function aviso(texto, tipo) {
    (idénticas a las de la versión móvil)
    --------------------------------------------------------- */
 
-function limpiarIniciales(valor) {
-  return String(valor || "").trim().toUpperCase();
-}
-
-function inicialesValidas(valor) {
-  const limpio = String(valor || "").trim().replace(/\s+/g, "");
-  /* Solo letras y puntos. Ejemplos válidos: A.B. — J.P. — AB — R.M.C. */
-  return /^[A-ZÁÉÍÓÚÑÜ.]{1,10}$/i.test(limpio);
-}
+/*
+  El registro dejó de pedir iniciales del paciente: los pacientes
+  son menores de edad y se decidió que fuera anónimo del todo.
+  Por eso ya no existen limpiarIniciales() ni inicialesValidas().
+*/
 
 function numeroValido(valor) {
   if (valor === undefined || valor === null || valor === "") return false;
@@ -435,8 +431,9 @@ function armarCSV(encabezados, filas) {
 
 function crearCSVEventos(eventos) {
   const encabezados = [
-    "ID", "Fecha", "Iniciales", "Edad", "Unidad_edad", "Sexo",
-    "Peso_kg", "Talla_cm", "ASA", "Comorbilidades", "Ubicacion",
+    "ID", "Fecha", "Edad", "Unidad_edad", "Sexo",
+    "Peso_kg", "Talla_cm", "ASA", "Comorbilidades", "Alergias",
+    "Ubicacion",
     "Especialidad", "Procedimiento", "Urgencia", "Tecnica", "Fase",
     "Tipo_evento", "Complicacion_primaria", "Todas_complicaciones",
     "Gravedad", "Severidad", "Intervenciones", "Outcome",
@@ -447,7 +444,6 @@ function crearCSVEventos(eventos) {
   const filas = eventos.map((evento) => [
     evento.id,
     evento.eventDate,
-    evento.patientInitials,
     evento.age,
     evento.ageUnit,
     evento.sex,
@@ -455,6 +451,7 @@ function crearCSVEventos(eventos) {
     evento.height || "",
     evento.asa,
     (evento.comorbidities || []).join(" | "),
+    evento.allergies || "",
     evento.location,
     evento.specialty,
     evento.procedure,

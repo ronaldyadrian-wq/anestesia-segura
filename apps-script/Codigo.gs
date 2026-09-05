@@ -96,7 +96,7 @@ var COLUMNAS_EVENTOS = [
   'Gravedad', 'Severidad', 'Intervenciones', 'Outcome',
   'Preventabilidad', 'Narrativa', 'Fotografias',
   'Reportado_por', 'Rol_reportante', 'Fecha_registro',
-  'DATOS_COMPLETOS', 'Huella_envio'
+  'DATOS_COMPLETOS', 'Huella_envio', 'Alergias'
 ];
 
 var COLUMNAS_ACTIVIDAD = [
@@ -814,7 +814,6 @@ function leerEventos() {
       lista.push({
         id: String(valores[i][0]),
         eventDate: String(valores[i][1]),
-        patientInitials: String(valores[i][2]),
         specialty: String(valores[i][11]),
         procedure: String(valores[i][12]),
         primaryComplication: String(valores[i][17]),
@@ -927,7 +926,7 @@ function guardarEvento(sesion, evento) {
     hoja.appendRow([
       evento.id,
       evento.eventDate,
-      evento.patientInitials,
+      '',                       /* Iniciales: ya no se registran */
       evento.age,
       evento.ageUnit,
       evento.sex,
@@ -959,7 +958,8 @@ function guardarEvento(sesion, evento) {
       evento.createdByRole,
       evento.createdAt,
       JSON.stringify(evento),
-      evento.uid || ''
+      evento.uid || '',
+      evento.allergies || ''
     ]);
 
   } finally {

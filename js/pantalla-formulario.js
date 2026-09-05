@@ -40,7 +40,6 @@ const Formulario = {
 
     this.datos = {
       /* Paso 1 */
-      patientInitials: "",
       sex: "NO_ESPECIFICADO",
       age: "",
       ageUnit: "AÑOS",
@@ -48,6 +47,7 @@ const Formulario = {
       height: "",
       asa: "II",
       comorbidities: [],
+      allergies: "",
 
       /* Paso 2 */
       eventDate: hoy(),
@@ -153,25 +153,15 @@ Pantallas.EVENTO_NUEVO = {
     if (paso === 1) {
       return `
         <div class="aviso-privacidad">
-          <strong>🔒 DATOS ANONIMIZADOS</strong>
-          Registre únicamente iniciales. Nunca el nombre completo,
-          el número de expediente ni la cédula.
+          <strong>🔒 REGISTRO ANÓNIMO</strong>
+          No escriba nombres, iniciales, número de expediente ni
+          ninguna otra seña que permita identificar al paciente.
+          Tampoco en la descripción del evento.
         </div>
 
         <div class="tarjeta">
 
-          <label class="etiqueta" for="f-iniciales">
-            Iniciales del paciente *
-          </label>
-          <input id="f-iniciales" class="campo" type="text"
-                 data-campo="patientInitials"
-                 maxlength="10"
-                 autocapitalize="characters"
-                 placeholder="Ejemplo: A.B."
-                 value="${esc(d.patientInitials)}" />
-          <p class="ayuda">Solo letras y puntos. Máximo 10 caracteres.</p>
-
-          <label class="etiqueta">Sexo</label>
+          <label class="etiqueta" style="margin-top:0">Sexo</label>
           ${dibujarChips(
             SEX_OPTIONS.map((valor) => SEX_LABELS[valor]),
             SEX_LABELS[d.sex],
@@ -222,6 +212,27 @@ Pantallas.EVENTO_NUEVO = {
           <label class="etiqueta">Comorbilidades</label>
           ${dibujarChips(COMORBIDITIES, d.comorbidities, "comorbidities")}
           <p class="ayuda">Puede seleccionar varias o ninguna.</p>
+
+          <div id="bloque-alergias"
+               class="${
+                 d.comorbidities.includes(COMORBILIDAD_ALERGIAS)
+                   ? ""
+                   : "oculto"
+               }">
+            <label class="etiqueta" for="f-alergias">
+              ¿A qué es alérgico?
+            </label>
+            <textarea id="f-alergias" class="campo"
+                      data-campo="allergies"
+                      style="min-height:80px"
+                      placeholder="Ejemplo: penicilina, látex, AINES">${esc(
+                        d.allergies
+                      )}</textarea>
+            <p class="ayuda">
+              Anote los alérgenos conocidos. No incluya datos que
+              permitan identificar al paciente.
+            </p>
+          </div>
 
         </div>`;
     }
@@ -475,7 +486,6 @@ Pantallas.EVENTO_NUEVO = {
 
       <div class="tarjeta">
         <h2 class="titulo-seccion">Paciente</h2>
-        ${resumen("Iniciales", limpiarIniciales(d.patientInitials))}
         ${resumen("Sexo", SEX_LABELS[d.sex])}
         ${resumen("Edad", d.age + " " + d.ageUnit.toLowerCase())}
         ${resumen("Peso", d.weight + " kg")}
@@ -485,6 +495,11 @@ Pantallas.EVENTO_NUEVO = {
           "Comorbilidades",
           d.comorbidities.length ? d.comorbidities.join(", ") : "Ninguna"
         )}
+        ${
+          d.allergies.trim()
+            ? resumen("Alergias", d.allergies.trim())
+            : ""
+        }
       </div>
 
       <div class="tarjeta">
@@ -777,6 +792,27 @@ Pantallas.EVENTO_NUEVO = {
         );
       });
 
+      /* «Alergias» abre el campo para anotar cuáles */
+      if (grupo === "comorbidities" && valor === COMORBILIDAD_ALERGIAS) {
+        const bloque = $("#bloque-alergias");
+
+        if (bloque) {
+          const marcada = lista.includes(COMORBILIDAD_ALERGIAS);
+
+          bloque.classList.toggle("oculto", !marcada);
+
+          if (marcada) {
+            const campo = $("#f-alergias");
+            if (campo) campo.focus();
+          } else {
+            /* Si se desmarca, no queda texto huérfano */
+            d.allergies = "";
+            const campo = $("#f-alergias");
+            if (campo) campo.value = "";
+          }
+        }
+      }
+
       return;
     }
 
@@ -900,22 +936,6 @@ Pantallas.EVENTO_NUEVO = {
     const d = Formulario.datos;
 
     if (paso === 1) {
-      if (!d.patientInitials.trim()) {
-        await avisar(
-          "Dato requerido",
-          "Debe ingresar las iniciales del paciente."
-        );
-        return false;
-      }
-
-      if (!inicialesValidas(d.patientInitials)) {
-        await avisar(
-          "Iniciales no válidas",
-          "Utilice únicamente iniciales. Ejemplo: A.B."
-        );
-        return false;
-      }
-
       if (!String(d.age).trim()) {
         await avisar("Dato requerido", "Debe indicar la edad.");
         return false;
@@ -944,6 +964,18 @@ Pantallas.EVENTO_NUEVO = {
 
       if (d.height && !numeroValido(d.height)) {
         await avisar("Talla no válida", "Introduzca un valor numérico.");
+        return false;
+      }
+
+      if (
+        d.comorbidities.includes(COMORBILIDAD_ALERGIAS) &&
+        !d.allergies.trim()
+      ) {
+        await avisar(
+          "Alergias sin detallar",
+          "Marcó «Alergias» como comorbilidad. Anote a qué es " +
+            "alérgico el paciente, o desmarque la casilla."
+        );
         return false;
       }
 
@@ -1088,7 +1120,6 @@ Pantallas.EVENTO_NUEVO = {
       createdBy: Estado.usuario.nombre,
       createdByRole: Estado.usuario.rol,
 
-      patientInitials: limpiarIniciales(d.patientInitials),
       sex: d.sex,
       age: Number(d.age),
       ageUnit: d.ageUnit,
@@ -1096,6 +1127,7 @@ Pantallas.EVENTO_NUEVO = {
       height: d.height ? Number(d.height) : null,
       asa: d.asa,
       comorbidities: [...d.comorbidities],
+      allergies: d.allergies.trim(),
 
       eventDate: d.eventDate,
       location: d.location,
