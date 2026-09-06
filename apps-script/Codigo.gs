@@ -210,7 +210,7 @@ function doPost(e) {
 
   Al cambiar este archivo, suba también VERSION_SCRIPT.
 */
-var VERSION_SCRIPT = '1.6.1';
+var VERSION_SCRIPT = '1.6.2';
 
 function doGet() {
   return ContentService

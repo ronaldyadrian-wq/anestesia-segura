@@ -19,13 +19,16 @@
    guardada se renueve por completo.
    ========================================================= */
 
-const VERSION = "1.6.1";
+const VERSION = "1.6.2";
 const CACHE = "anestesia-segura-" + VERSION;
 
-const ARCHIVOS = [
-  "./",
-  "./index.html",
-  "./manifest.json",
+/*
+  La portada pide cada archivo con ?v=VERSION detrás, para obligar
+  a Safari a bajarlo cuando cambia. La copia local tiene que
+  guardarlos con esa misma dirección; si no, no coincidirían y la
+  aplicación no abriría sin señal.
+*/
+const CON_VERSION = [
   "./css/estilos.css",
   "./js/config.js",
   "./js/datos.js",
@@ -40,6 +43,13 @@ const ARCHIVOS = [
   "./js/pantallas-gestion.js",
   "./js/pantalla-informe.js",
   "./js/app.js",
+].map((archivo) => archivo + "?v=" + VERSION);
+
+const ARCHIVOS = [
+  "./",
+  "./index.html",
+  "./manifest.json",
+  ...CON_VERSION,
   "./iconos/icono-192.png",
   "./iconos/icono-512.png",
 ];

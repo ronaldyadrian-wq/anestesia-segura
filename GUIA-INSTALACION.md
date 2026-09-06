@@ -371,13 +371,39 @@ respaldos juntos no deberían pasar de unas decenas de MB.
 Cuando quiera modificar algo (agregar una complicación, cambiar un texto):
 
 1. Edite el archivo correspondiente.
-2. **Suba el número de versión en DOS lugares**, si no, los teléfonos
-   seguirán usando la copia vieja:
-   - `js/config.js` → `VERSION: "1.1.1"`
-   - `sw.js` → `const VERSION = "1.1.1";`
-3. En GitHub, entre al archivo, clic en el lápiz ✏️, pegue el contenido
-   nuevo y **Commit changes**.
+2. **Suba el número de versión.** Desde la carpeta `web`, ejecute:
+
+   ```bash
+   node publicar.js 1.6.3
+   ```
+
+   Eso pone el mismo número en los cuatro sitios donde hace falta.
+   Hacerlo a mano se olvida, y si se olvida los teléfonos siguen con la
+   versión vieja.
+
+3. En GitHub, suba los archivos cambiados y **Commit changes**.
 4. Espere 1-2 minutos. Los teléfonos se actualizan solos al abrir la app.
+
+### Por qué hace falta el número de versión
+
+GitHub Pages le dice a cada navegador: *«guardá este archivo diez
+minutos»*. **Safari en iPhone lo cumple al pie de la letra**, así que
+aunque usted publique una versión nueva, el teléfono sigue usando la
+vieja — y el botón «Buscar actualizaciones» no puede hacer nada, porque
+ninguna página web puede vaciar el caché de Safari.
+
+La salida es cambiarle la dirección al archivo:
+
+```
+js/config.js?v=1.6.3
+```
+
+Una dirección que Safari no tiene guardada la **tiene** que pedir. Por
+eso `publicar.js` cambia ese número en todos lados a la vez.
+
+**Si algún teléfono se queda igual de todos modos:** que cierre la
+aplicación por completo (deslizarla fuera de las apps abiertas) y la
+vuelva a abrir. En iPhone a veces hace falta una segunda vez.
 
 **Si cambia el `Codigo.gs`** debe además volver a implementar en
 Apps Script: **Implementar → Gestionar implementaciones → ✏️ editar →
